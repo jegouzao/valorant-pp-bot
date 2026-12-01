@@ -2049,8 +2049,7 @@ const height = 235;
 
 const portraitWidth = 168;
 const portraitHeight = 170;
-const gap = 12;
-
+const gap = 4;
   const escapeXml = value =>
     String(value || '').replace(/[<>&"']/g, char => ({
       '<': '&lt;',
@@ -2257,9 +2256,18 @@ height: 65,
       }
     }
   })
-    .composite(layers)
+.composite(layers)
+.png()
+.toBuffer()
+.then(buffer =>
+  sharp(buffer)
+    .trim({
+      background: '#00000000',
+      threshold: 1
+    })
     .png()
-    .toBuffer();
+    .toBuffer()
+);
 }
 async function buildLetterboxdTestResult(
   guild,
@@ -2468,8 +2476,6 @@ const cast = (movie.credits?.cast || [])
 
 if (cast.length) {
   container.addSeparatorComponents(separator());
-
-  addText('**Distribution**');
 
   try {
     const banner = await buildLetterboxdCastBanner(cast);
