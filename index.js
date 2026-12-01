@@ -528,25 +528,25 @@ const PERSONALIZATION_CONFIG = {
     {
       roleId: ROLE_VALORANT,
       label: 'VALORANT',
-      emoji: '🎮',
+      emoji: '<:VALORANT_PP:1493046347337699499>',
       description: 'Parties personnalisées, classement et clips'
     },
     {
       roleId: '1577342626917781534',
       label: 'Septième Art',
-      emoji: '🎬',
+      emoji: '<:cinema:1577386620817248379>',
       description: 'Cinéma, Letterboxd et watchparties'
     },
     {
       roleId: '1577342639097909300',
       label: 'Bons plans',
-      emoji: '💸',
+      emoji: '<:bonplan:1577386635992236234>',
       description: 'Offres, parrainages et aides publiques'
     },
     {
       roleId: '1577342641597714532',
       label: 'Surveillance',
-      emoji: '🔎',
+      emoji: '<:surveillance:1577386592115490948>',
       description: 'Surveillance des annonces en ligne'
     }
   ]
@@ -1489,7 +1489,7 @@ function buildRulesContainer() {
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `# <:Roles:1493046347337699499> Règlement — VALORANT PP\n` +
+        `# <:VALORANT_PP:1493046347337699499> RÈGLEMENT VALORANT PP\n` +
         `-# Fonctionnement des parties privées et du classement.`
       )
     )
@@ -1501,8 +1501,8 @@ function buildRulesContainer() {
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `## Règles de participation\n` +
-        `**Liberté de jeu, respect des engagements.**\n` +
+        `**Règles de participation**\n` +
+        `-# Liberté de jeu, respect des engagements.\n` +
         `-# Les absences, abandons de partie et fausses déclarations de peak rank sont sanctionnés.\n` +
         `-# Pour le reste, amusez-vous et profitez des parties.`
       )
@@ -1515,11 +1515,11 @@ function buildRulesContainer() {
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `## Barème des points\n` +
-        `${RR_EMOJIS.WIN_36}${RR_EMOJIS.RR_ROSE} **Victoire — Booster**\n` +
-        `${RR_EMOJIS.WIN_33}${RR_EMOJIS.RR_GOLD} **Victoire — Tag serveur**\n` +
-        `${RR_EMOJIS.WIN_30}${RR_EMOJIS.RR_GREEN} **Victoire — Membre standard**\n` +
-        `${RR_EMOJIS.LOSS_15}${RR_EMOJIS.RR_RED} **Défaite**\n` +
+        `**Barème des points**\n` +
+        `-# ${RR_EMOJIS.WIN_36}${RR_EMOJIS.RR_ROSE} Victoire — Booster\n` +
+        `-# ${RR_EMOJIS.WIN_33}${RR_EMOJIS.RR_GOLD} Victoire — Tag serveur\n` +
+        `-# ${RR_EMOJIS.WIN_30}${RR_EMOJIS.RR_GREEN} Victoire — Membre standard\n` +
+        `-# ${RR_EMOJIS.LOSS_15}${RR_EMOJIS.RR_RED} Défaite\n` +
         `-# Les points obtenus déterminent votre position dans le classement mensuel.`
       )
     )
@@ -1531,10 +1531,10 @@ function buildRulesContainer() {
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `## Équilibrage des équipes\n` +
-        `**Des équipes équilibrées automatiquement.**\n` +
+        `**Équilibrage des équipes**\n` +
+        `-# Des équipes équilibrées automatiquement.\n` +
         `-# Boombot compose les équipes à partir du peak rank renseigné par chaque joueur lors de son inscription.\n\n` +
-        `**Votre rang a évolué ?**\n` +
+        `-# Votre rang a évolué ?\n` +
         `-# Utilisez le bouton Rank Up disponible dans le guide pour actualiser votre profil.`
       )
     )
@@ -1546,10 +1546,10 @@ function buildRulesContainer() {
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `## Classements mensuels\n` +
-        `<:TopLeaderboard:1465709888729776296> **Top Leaderboard**\n` +
+        `**Classements mensuels**\n` +
+        `-# <:TopLeaderboard:1465709888729776296> **Top Leaderboard**\n` +
         `-# Classement des joueurs selon les RR accumulés durant le mois.\n\n` +
-        `<:OG:1493378552941252788> **Top Clips**\n` +
+        `-# <:OG:1493378552941252788> **Top Clips**\n` +
         `-# Retrouvez les meilleurs clips de la communauté.\n\n` +
         `-# Les résultats sont publiés dans <#${VALORANT_ACTIVITIES_CHANNEL_ID}>.`
       )
@@ -1558,70 +1558,30 @@ function buildRulesContainer() {
 
 function buildPersonalizationPanel() {
   const container = new ContainerBuilder()
-    .setAccentColor(0x242429);
-
-  const sections = [
-    {
-      title: '🎮 VALORANT',
-      description:
-        'Participe à des parties personnalisées compétitives, ' +
-        'affronte des joueurs de tous niveaux et progresse ' +
-        'dans le classement mensuel.',
-      details:
-        'Parties 5v5 · Classement RR · Équilibrage · Clips'
-    },
-    {
-      title: '🎬 Septième Art',
-      description:
-        'Découvre de nouvelles œuvres, partage tes impressions ' +
-        'et retrouve d’autres passionnés de cinéma.',
-      details:
-        'Roulette Letterboxd · Watchlist · Discussions · Watchparties'
-    },
-    {
-      title: '💸 Bons plans',
-      description:
-        'Retrouve une sélection d’offres, de parrainages ' +
-        'et de dispositifs d’aide publique.',
-      details:
-        'Banques · Investissement · Cashback · Aides et droits'
-    },
-    {
-      title: '🔎 Surveillance',
-      description:
-        'Configure tes propres recherches et reçois des ' +
-        'notifications lorsque de nouvelles annonces ' +
-        'correspondent à tes critères.',
-      details:
-        'Vinted · Leboncoin · eBay'
-    }
-  ];
+    .setAccentColor(EMBED_COLOR);
 
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      '# Bienvenue parmi nous !\n' +
-      '-# ᴄᴏᴍᴍᴜɴᴀᴜᴛᴇ́ • ɪɴsᴄʀɪᴘᴛɪᴏɴ\n\n' +
-      'Notre serveur rassemble plusieurs univers indépendants. ' +
-      'Sélectionne ceux qui t’intéressent pour construire ' +
-      'ton propre espace communautaire.'
+      '# PERSONNALISE TON EXPÉRIENCE\n' +
+      '-# Choisis les espaces qui t’intéressent pour personnaliser ton expérience sur le serveur.'
     )
   );
 
-  for (const section of sections) {
-    container
-      .addSeparatorComponents(
-        new SeparatorBuilder()
-          .setDivider(true)
-          .setSpacing(SeparatorSpacingSize.Small)
-      )
-      .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(
-          `## ${section.title}\n` +
-          `${section.description}\n` +
-          `-# ${section.details}`
-        )
-      );
-  }
+  container.addSeparatorComponents(
+    new SeparatorBuilder()
+      .setDivider(true)
+      .setSpacing(SeparatorSpacingSize.Small)
+  );
+
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(
+      '**Quels sont tes centres d’intérêt ?**\n\n' +
+      PERSONALIZATION_CONFIG.interests.map(interest =>
+        `**${interest.emoji} ${interest.label}**\n` +
+        `-# ${interest.description}`
+      ).join('\n\n')
+    )
+  );
 
   container
     .addSeparatorComponents(
@@ -1631,17 +1591,14 @@ function buildPersonalizationPanel() {
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '### À toi de choisir.\n' +
-        '-# Tu peux sélectionner plusieurs univers et modifier ' +
-        'tes préférences à tout moment. Seuls les espaces ' +
-        'sélectionnés apparaîtront sur ton serveur.'
+        '-# Tu peux sélectionner plusieurs réponses et modifier tes préférences à tout moment.'
       )
     )
     .addActionRowComponents(
       new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setCustomId('personalization_open')
-          .setLabel('Personnaliser mes accès')
+          .setLabel('Personnaliser mon expérience')
           .setStyle(ButtonStyle.Secondary)
       )
     );
@@ -3621,7 +3578,7 @@ function buildWatchMainPanel(guild, count = 0) {
     .setAccentColor(EMBED_COLOR)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '# SURVEILLANCE DES ANNONCES\n' +
+        '# <:surveillance:1577386592115490948> SURVEILLANCE DES ANNONCES\n' +
         '-# Crée et gère tes recherches sur Leboncoin, Vinted et eBay.'
       )
     )
