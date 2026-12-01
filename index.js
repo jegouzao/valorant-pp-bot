@@ -1713,9 +1713,31 @@ function buildLetterboxdMainPanel(guild) {
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
+        '## Ton profil Letterboxd\n' +
+        '-# Associe ton compte Letterboxd pour personnaliser tes tirages, exclure les films déjà visionnés et accéder directement à ta watchlist.'
+      )
+    )
+
+    .addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('letterboxd_profile')
+          .setLabel('Mon profil')
+          .setStyle(ButtonStyle.Secondary)
+      )
+    )
+
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
         '## Les 500 meilleurs films\n' +
-        'Découvre aléatoirement un film parmi les 500 œuvres les mieux notées par la communauté Letterboxd.\n' +
-'-# Les films déjà visionnés sont automatiquement exclus si ton profil est enregistré.'
+        '-# Découvre aléatoirement un film parmi les 500 œuvres les mieux notées par la communauté Letterboxd.\n' +
+        '-# Les films déjà visionnés sont automatiquement exclus si ton profil est enregistré.'
       )
     )
 
@@ -1737,8 +1759,8 @@ function buildLetterboxdMainPanel(guild) {
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         '## Ta watchlist personnelle\n' +
-        'Laisse le hasard sélectionner un film parmi ceux que tu souhaites regarder.\n' +
-'-# Ta watchlist doit être publique. Enregistre ton profil pour accéder directement à tes films.'
+        '-# Laisse le hasard sélectionner un film parmi ceux que tu souhaites regarder.\n' +
+        '-# Ta watchlist doit être accessible publiquement.'
       )
     )
 
@@ -1747,33 +1769,6 @@ function buildLetterboxdMainPanel(guild) {
         new ButtonBuilder()
           .setCustomId('letterboxd_watchlist')
           .setLabel('Tirer un film de ma watchlist')
-          .setStyle(ButtonStyle.Secondary)
-      )
-    )
-
-    .addSeparatorComponents(
-      new SeparatorBuilder()
-        .setDivider(true)
-        .setSpacing(SeparatorSpacingSize.Small)
-    )
-
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        '## Ton espace cinéma\n' +
-        'Retrouve les films que tu as sélectionnés et gère ton profil Letterboxd personnel.'
-      )
-    )
-
-    .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId('letterboxd_history')
-          .setLabel('Mon historique personnel')
-          .setStyle(ButtonStyle.Secondary),
-
-        new ButtonBuilder()
-          .setCustomId('letterboxd_profile')
-          .setLabel('Mon profil')
           .setStyle(ButtonStyle.Secondary)
       )
     );
@@ -10609,7 +10604,7 @@ if (
           .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(
               '# Film sélectionné\n' +
-              `Ton film a été enregistré dans ton historique personnel et publié dans <#${channel.id}>.`
+              `-# Ton film a été sélectionné et publié dans <#${channel.id}>.`
             )
           )
           .addActionRowComponents(
