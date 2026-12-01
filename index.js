@@ -1533,7 +1533,7 @@ function buildRulesContainer() {
       new TextDisplayBuilder().setContent(
         `**Équilibrage des équipes**\n` +
         `-# Des équipes équilibrées automatiquement.\n` +
-        `-# Boombot compose les équipes à partir du peak rank renseigné par chaque joueur lors de son inscription.\n\n` +
+        `-# Boombot compose les équipes à partir du peak rank renseigné par chaque joueur lors de son inscription.\n` +
         `-# Votre rang a évolué ?\n` +
         `-# Utilisez le bouton Rank Up disponible dans le guide pour actualiser votre profil.`
       )
@@ -1548,9 +1548,9 @@ function buildRulesContainer() {
       new TextDisplayBuilder().setContent(
         `**Classements mensuels**\n` +
         `-# <:TopLeaderboard:1465709888729776296> **Top Leaderboard**\n` +
-        `-# Classement des joueurs selon les RR accumulés durant le mois.\n\n` +
+        `-# Classement des joueurs selon les RR accumulés durant le mois.\n` +
         `-# <:OG:1493378552941252788> **Top Clips**\n` +
-        `-# Retrouvez les meilleurs clips de la communauté.\n\n` +
+        `-# Retrouvez les meilleurs clips de la communauté.\n` +
         `-# Les résultats sont publiés dans <#${VALORANT_ACTIVITIES_CHANNEL_ID}>.`
       )
     );
@@ -1560,26 +1560,47 @@ function buildPersonalizationPanel() {
   const container = new ContainerBuilder()
     .setAccentColor(EMBED_COLOR);
 
+  const sections = [
+    {
+      emoji: '<:VALORANT_PP:1493046347337699499>',
+      title: 'VALORANT',
+      description:
+        'Rejoins la communauté VALORANT, participe à des parties personnalisées en 5v5, affronte des joueurs de tous niveaux et progresse dans le classement mensuel.',
+      details:
+        'Parties privées · Classement RR · Équilibrage automatique · Clips'
+    },
+    {
+      emoji: '<:cinema:1577386620817248379>',
+      title: 'Septième Art',
+      description:
+        'Découvre de nouveaux films grâce à la roulette Letterboxd, partage tes découvertes, échange autour des œuvres visionnées et regarde des films avec les autres membres.',
+      details:
+        'Cinéroulette · Watchlist · Discussions · Watchparties'
+    },
+    {
+      emoji: '<:bonplan:1577386635992236234>',
+      title: 'Bons plans',
+      description:
+        'Accède à une sélection d’offres promotionnelles, de primes de parrainage et de dispositifs d’aide publique pour découvrir de nouvelles opportunités et réaliser des économies.',
+      details:
+        'Banques · Investissement · Cashback · Parrainages · Aides et droits'
+    },
+    {
+      emoji: '<:surveillance:1577386592115490948>',
+      title: 'Surveillance',
+      description:
+        'Crée tes propres recherches automatisées sur les plateformes de seconde main et reçois les nouvelles annonces correspondant à tes critères dans tes salons privés.',
+      details:
+        'Vinted · Leboncoin · eBay · Alertes personnalisées'
+    }
+  ];
+
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
       '# PERSONNALISE TON EXPÉRIENCE\n' +
-      '-# Choisis les espaces qui t’intéressent pour personnaliser ton expérience sur le serveur.'
-    )
-  );
-
-  container.addSeparatorComponents(
-    new SeparatorBuilder()
-      .setDivider(true)
-      .setSpacing(SeparatorSpacingSize.Small)
-  );
-
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(
-      '**Quels sont tes centres d’intérêt ?**\n\n' +
-      PERSONALIZATION_CONFIG.interests.map(interest =>
-        `**${interest.emoji} ${interest.label}**\n` +
-        `-# ${interest.description}`
-      ).join('\n\n')
+      'Notre communauté rassemble plusieurs univers. ' +
+      'Sélectionne ceux qui t’intéressent pour accéder ' +
+      'aux salons et fonctionnalités qui te correspondent.'
     )
   );
 
@@ -1591,7 +1612,40 @@ function buildPersonalizationPanel() {
     )
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '-# Tu peux sélectionner plusieurs réponses et modifier tes préférences à tout moment.'
+        '**Quels sont tes centres d’intérêt ?**'
+      )
+    );
+
+  for (const [index, section] of sections.entries()) {
+    if (index > 0) {
+      container.addSeparatorComponents(
+        new SeparatorBuilder()
+          .setDivider(true)
+          .setSpacing(SeparatorSpacingSize.Small)
+      );
+    }
+
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `## ${section.emoji} ${section.title}\n` +
+        `${section.description}\n` +
+        `-# ${section.details}`
+      )
+    );
+  }
+
+  container
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '**À toi de composer ton expérience.**\n' +
+        '-# Tu peux sélectionner plusieurs univers et modifier ' +
+        'tes préférences à tout moment. Seuls les espaces ' +
+        'sélectionnés seront visibles sur ton serveur.'
       )
     )
     .addActionRowComponents(
@@ -1987,7 +2041,7 @@ function buildLetterboxdMainPanel(guild) {
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '## Ton profil Letterboxd\n' +
+'**Ton profil Letterboxd**\n' +
         '-# Associe ton compte Letterboxd pour personnaliser tes tirages, exclure les films déjà visionnés et accéder directement à ta watchlist.'
       )
     )
@@ -2009,7 +2063,7 @@ function buildLetterboxdMainPanel(guild) {
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '## Les 500 meilleurs films\n' +
+        '**Les 500 meilleurs films**\n' +
         '-# Découvre aléatoirement un film parmi les 500 œuvres les mieux notées par la communauté Letterboxd.\n' +
         '-# Les films déjà visionnés sont automatiquement exclus si ton profil est enregistré.'
       )
@@ -2032,7 +2086,7 @@ function buildLetterboxdMainPanel(guild) {
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '## Ta watchlist personnelle\n' +
+        '**Ta watchlist personnelle**\n' +
         '-# Laisse le hasard sélectionner un film parmi ceux que tu souhaites regarder.\n' +
         '-# Ta watchlist doit être accessible publiquement.'
       )
@@ -2055,7 +2109,7 @@ function buildLetterboxdMainPanel(guild) {
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '## Proposer un film\n' +
+        '**Proposer un film**\n' +
         '-# Recherche un film de ton choix et partage-le avec la communauté.'
       )
     )
@@ -9222,6 +9276,16 @@ try {
     error.message
   );
 }
+try {
+  await publishWatchPublicPanel(guild);
+  console.log('✅ Surveillance — Panneau synchronisé');
+} catch (error) {
+  console.error(
+    '❌ Initialisation du panneau de surveillance :',
+    error.message
+  );
+}
+
 await watchCleanupMissingChannels();
 
 await cleanupOldWatchManagementPanels();
