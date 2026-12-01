@@ -1794,40 +1794,89 @@ function getWatchTitle(guild, platform, title) {
 
 
 function buildWatchMainPanel(guild, count = 0) {
-  const leboncoin = getWatchEmoji(guild, 'leboncoin');
-  const vinted = getWatchEmoji(guild, 'vinted');
-  const ebay = getWatchEmoji(guild, 'ebay');
+  const platforms = [
+    {
+      key: 'leboncoin',
+      name: 'Leboncoin',
+      url: 'https://www.leboncoin.fr',
+      filters: 'mots-clés, prix, localisation, catégorie, etc.'
+    },
+    {
+      key: 'vinted',
+      name: 'Vinted',
+      url: 'https://www.vinted.fr',
+      filters: 'marque, taille, état, prix, etc.'
+    },
+    {
+      key: 'ebay',
+      name: 'eBay',
+      url: 'https://www.ebay.fr',
+      filters: 'mots-clés, catégorie, état, prix, etc.'
+    }
+  ];
 
-  return new ContainerBuilder()
+  const container = new ContainerBuilder()
     .setAccentColor(EMBED_COLOR)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `# ${[leboncoin, vinted, ebay].filter(Boolean).join('')} SURVEILLANCE DES ANNONCES\n` +
-        '-# Configure tes filtres sur la plateforme, trie du plus récent au plus ancien, puis colle ton lien de recherche.\n' +
-        '-# Jusqu’à 5 recherches personnelles, chacune dans un salon privé.'
+        '# SURVEILLANCE DES ANNONCES\n' +
+        '-# Crée et gère tes recherches sur Leboncoin, Vinted et eBay.'
       )
     )
     .addSeparatorComponents(
       new SeparatorBuilder()
-    )   
-.addActionRowComponents(
-  new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId('watch_platform_leboncoin')
-      .setLabel('Recherche Leboncoin')
-      .setStyle(ButtonStyle.Secondary),
+        .setSpacing(SeparatorSpacingSize.Small)
+    );
 
-    new ButtonBuilder()
-      .setCustomId('watch_platform_vinted')
-      .setLabel('Recherche Vinted')
-      .setStyle(ButtonStyle.Secondary),
+  for (const platform of platforms) {
+    const emoji = getWatchEmoji(guild, platform.key);
 
-    new ButtonBuilder()
-      .setCustomId('watch_platform_ebay')
-      .setLabel('Recherche eBay')
-      .setStyle(ButtonStyle.Secondary)
-  )
-);
+    container
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `## ${emoji} Tutoriel ${platform.name}\n` +
+          `-# 1. Ouvre le site [${platform.name}](${platform.url}).\n` +
+          `-# 2. Configure et filtre ta recherche (${platform.filters}).\n` +
+          '-# 3. Trie les annonces de la plus récente à la plus ancienne.\n' +
+          '-# 4. Copie le lien de ta recherche filtrée.'
+        )
+      )
+      .addSeparatorComponents(
+        new SeparatorBuilder()
+          .setSpacing(SeparatorSpacingSize.Small)
+      )
+      .addActionRowComponents(
+        new ActionRowBuilder().addComponents(
+          new ButtonBuilder()
+            .setCustomId(`watch_platform_${platform.key}`)
+            .setLabel(`Créer une recherche ${platform.name}`)
+            .setStyle(ButtonStyle.Secondary)
+            .setEmoji('➕')
+        )
+      )
+      .addSeparatorComponents(
+        new SeparatorBuilder()
+          .setDivider(false)
+          .setSpacing(SeparatorSpacingSize.Large)
+      );
+  }
+
+  container
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('watch_list')
+          .setLabel('Mes recherches')
+          .setStyle(ButtonStyle.Secondary)
+          .setEmoji('📋')
+      )
+    );
+
+  return container;
 }
 
 
@@ -1874,7 +1923,87 @@ async function publishWatchPublicPanel(guild) {
   return message;
 }
 
+async function buildWatchPersonalPanel(guild, userId) {
+  const searches = await WatchSearch.find({
+    guildId: guild.id,
+    userId
+  }).sort({ createdAt: -1 }).lean();
 
+  const container = new ContainerBuilder()
+    .setAccentColor(EMBED_COLOR)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `# Mes recherches (${searches.length}/${WATCH_CONFIG.maxSearchesPerMember})\n` +
+        '-# Gère l’ensemble de tes recherches et leurs paramètres.'
+      )
+    );
+
+  if (!searches.length) {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        'Tu ne possèdes aucune recherche.'
+      )
+    );
+
+    return container;
+  }
+
+  for (const search of searches) {
+    const emoji = getWatchEmoji(guild, search.platform);
+    const platform = WATCH_CONFIG.platforms[search.platform].name;
+
+    const name = String(
+      search.customName || search.keywords || 'Sans nom'
+    ).replace(/[\r\n]/g, ' ');
+
+    container
+      .addSeparatorComponents(
+        new SeparatorBuilder()
+          .setSpacing(SeparatorSpacingSize.Small)
+      )
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `## ${emoji} ${name}\n` +
+          `-# ${platform} · <#${search.channelId}>\n` +
+          `**Statut :** ${search.paused ? '🟠 En pause' : '🟢 Active'}\n` +
+          `**Mentions :** ${search.mentions ? 'Activées' : 'Désactivées'}\n` +
+          (search.searchUrl
+            ? `-# [Ouvrir la recherche](${search.searchUrl})`
+            : '-# Ancienne recherche')
+        )
+      )
+      .addActionRowComponents(
+        new ActionRowBuilder().addComponents(
+          new ButtonBuilder()
+            .setCustomId(`watch_personal_pause_${search._id}`)
+            .setLabel(search.paused ? 'Réactiver' : 'Pause')
+            .setEmoji(search.paused ? '▶️' : '⏸️')
+            .setStyle(
+              search.paused
+                ? ButtonStyle.Success
+                : ButtonStyle.Secondary
+            ),
+
+          new ButtonBuilder()
+            .setCustomId(`watch_personal_mentions_${search._id}`)
+            .setLabel(
+              search.mentions
+                ? 'Désactiver les mentions'
+                : 'Activer les mentions'
+            )
+            .setEmoji(search.mentions ? '🔕' : '🔔')
+            .setStyle(ButtonStyle.Secondary),
+
+          new ButtonBuilder()
+            .setCustomId(`watch_personal_delete_${search._id}`)
+            .setLabel('Supprimer')
+            .setStyle(ButtonStyle.Danger)
+        )
+      );
+  }
+
+  return container;
+}
 
 function buildWatchManagementPanel(guild, search) {
   const platformName =
@@ -3779,17 +3908,22 @@ async function watchDeliverPending() {
    
 const deliveryStartedAt = Date.now();
           const message = await channel.send({
-            components: [
-              buildWatchListingCard(
-                guild,
-                notification.platform,
-                notification.listing,
-                search
-              )
-            ],
-            flags: MessageFlags.IsComponentsV2,
-            allowedMentions: { parse: [] }
-          });
+  components: [
+    buildWatchListingCard(
+      guild,
+      notification.platform,
+      notification.listing,
+      search
+    )
+  ],
+  flags: MessageFlags.IsComponentsV2,
+  allowedMentions: {
+    parse: [],
+    users: search.mentions
+      ? [search.userId]
+      : []
+  }
+});
 
           console.log('[SURVEILLANCE] ANNONCE PUBLIÉE', {
   plateforme: notification.platform,
@@ -3917,6 +4051,14 @@ function buildWatchListingCard(guild, platform, listing, search) {
 
   if (platform === 'vinted' && details.length > 0) {
   details.splice(0, details.length, details.join(' · '));
+
+  if (search.mentions) {
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(
+      `-# <@${search.userId}>`
+    )
+  );
+}
 }
 
 if (platform === 'leboncoin') {
@@ -9507,18 +9649,18 @@ if (
     .setRequired(true)
     .setMaxLength(3000);
 
-  const nameInput = new TextInputBuilder()
-    .setCustomId('custom_name')
-    .setLabel('Nom personnalisé du salon')
-    .setPlaceholder('Ex. vestes-carhartt')
-    .setStyle(TextInputStyle.Short)
-    .setRequired(false)
-    .setMaxLength(50);
+const nameInput = new TextInputBuilder()
+  .setCustomId('custom_name')
+  .setLabel('Nom du futur salon')
+  .setPlaceholder('Ex. trench-burberry')
+  .setStyle(TextInputStyle.Short)
+  .setRequired(true)
+  .setMaxLength(50);
 
-  modal.addComponents(
-    new ActionRowBuilder().addComponents(urlInput),
-    new ActionRowBuilder().addComponents(nameInput)
-  );
+modal.addComponents(
+  new ActionRowBuilder().addComponents(nameInput),
+  new ActionRowBuilder().addComponents(urlInput)
+);
 
   return interaction.showModal(modal);
 }
@@ -9694,34 +9836,147 @@ try {
 
 
 
-  // Liste des recherches
-  if (
-    interaction.isButton() &&
-    interaction.customId === 'watch_list'
-  ) {
-    const searches = await WatchSearch.find({
-      guildId: interaction.guildId,
-      userId: interaction.user.id
-    }).sort({ createdAt: -1 }).lean();
+// Liste personnelle des recherches
+if (
+  interaction.isButton() &&
+  interaction.customId === 'watch_list'
+) {
+  return interaction.reply({
+    components: [
+      await buildWatchPersonalPanel(
+        interaction.guild,
+        interaction.user.id
+      )
+    ],
+    flags:
+      MessageFlags.Ephemeral |
+      MessageFlags.IsComponentsV2,
+    allowedMentions: { parse: [] }
+  });
+}
 
-    const lines = searches.map(search => {
-      const emoji = getWatchEmoji(
-        interaction.guild, search.platform
-      );
+// Gestion centralisée des recherches personnelles
+if (
+  interaction.isButton() &&
+  interaction.customId.startsWith('watch_personal_')
+) {
+  const match = interaction.customId.match(
+    /^watch_personal_(pause|mentions|delete|confirm|cancel)_([a-f0-9]{24})$/
+  );
 
-      return (
-        `${emoji} <#${search.channelId}> — ` +
-        `${search.paused ? 'Suspendue' : 'Active'}`
-      );
+  if (!match) return;
+
+  const [, action, searchId] = match;
+
+  await interaction.deferUpdate();
+
+  const search = await WatchSearch.findOne({
+    _id: searchId,
+    guildId: interaction.guildId,
+    userId: interaction.user.id
+  });
+
+  const refreshPanel = async () => {
+    return interaction.editReply({
+      components: [
+        await buildWatchPersonalPanel(
+          interaction.guild,
+          interaction.user.id
+        )
+      ],
+      allowedMentions: { parse: [] }
     });
+  };
 
-    return interaction.reply({
-      content: lines.length
-        ? `**Mes recherches (${lines.length}/5)**\n\n${lines.join('\n')}`
-        : 'Tu ne possèdes aucune recherche.',
-      flags: MessageFlags.Ephemeral
+  if (!search || action === 'cancel') {
+    return refreshPanel();
+  }
+
+  if (action === 'delete') {
+    const confirmation = new ContainerBuilder()
+      .setAccentColor(0xB63B3B)
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          '# Confirmation de suppression\n' +
+          `**Recherche :** ${search.customName || search.keywords || 'Sans nom'}\n\n` +
+          'Veux-tu vraiment supprimer cette recherche ?\n' +
+          '-# Le salon privé et ses messages seront définitivement supprimés.'
+        )
+      )
+      .addSeparatorComponents(
+        new SeparatorBuilder()
+          .setSpacing(SeparatorSpacingSize.Small)
+      )
+      .addActionRowComponents(
+        new ActionRowBuilder().addComponents(
+          new ButtonBuilder()
+            .setCustomId(`watch_personal_confirm_${search._id}`)
+            .setLabel('Confirmer')
+            .setStyle(ButtonStyle.Danger),
+
+          new ButtonBuilder()
+            .setCustomId(`watch_personal_cancel_${search._id}`)
+            .setLabel('Annuler')
+            .setStyle(ButtonStyle.Secondary)
+        )
+      );
+
+    return interaction.editReply({
+      components: [confirmation],
+      allowedMentions: { parse: [] }
     });
   }
+
+  if (action === 'pause') {
+    search.paused = !search.paused;
+
+    await search.save();
+
+    await updateWatchManagementPanel(
+      interaction.guild,
+      search
+    );
+
+    return refreshPanel();
+  }
+
+  if (action === 'mentions') {
+    search.mentions = !search.mentions;
+
+    await search.save();
+
+    return refreshPanel();
+  }
+
+  if (action === 'confirm') {
+    const channel = await interaction.guild.channels
+      .fetch(search.channelId)
+      .catch(error => {
+        if (error.code === 10003) return null;
+        throw error;
+      });
+
+    // Arrêter la surveillance avant de supprimer le salon.
+    search.paused = true;
+    await search.save();
+
+    if (channel) {
+      await channel.delete(
+        'Recherche de surveillance supprimée'
+      );
+    }
+
+    await WatchSearch.deleteOne({
+      _id: search._id
+    });
+
+    await WatchNotification.deleteMany({
+      searchId: search._id
+    });
+
+    return refreshPanel();
+  }
+}
 
   // Gestion d'une recherche existante
   if (
