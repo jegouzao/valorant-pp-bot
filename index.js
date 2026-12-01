@@ -1857,7 +1857,6 @@ const letterboxdPendingRequests = new Map();
 const letterboxdDrawSessions = new Map();
 const letterboxdPublicationLocks = new Set();
 const letterboxdVoiceLocks = new Set();
-const letterboxdVoiceTimers = new Map();
 
 const letterboxdProfileSchema = new mongoose.Schema({
   guildId: {
@@ -1904,6 +1903,10 @@ const letterboxdSelectionSchema = new mongoose.Schema({
     tmdbId: Number,
   filmDisplayName: String,
   voiceChannelId: String,
+voiceChannelIds: {
+  type: [String],
+  default: []
+},
   selectedAt: {
     type: Date,
     default: Date.now
@@ -2977,7 +2980,7 @@ if (!selectedBy) {
   buttons.push(
     new ButtonBuilder()
       .setCustomId(`letterboxd_voice_${movie.id}`)
-      .setLabel('Séance ouverte')
+      .setLabel('Lancer une Watchparty')
       .setStyle(ButtonStyle.Secondary)
   );
 }
@@ -3008,10 +3011,15 @@ container.addActionRowComponents(
 // ============================================================
 
 async function cleanupLetterboxdVoice(guild, channelId) {
-  const selection = await LetterboxdSelection.findOne({
+  const filter = {
     guildId: guild.id,
-    voiceChannelId: channelId
-  });
+    $or: [
+      { voiceChannelId: channelId },
+      { voiceChannelIds: channelId }
+    ]
+  };
+
+  const selection = await LetterboxdSelection.findOne(filter);
 
   if (!selection) return;
 
@@ -3021,107 +3029,74 @@ async function cleanupLetterboxdVoice(guild, channelId) {
       throw error;
     });
 
-  if (channel && channel.type !== ChannelType.GuildVoice) {
-    return;
-  }
-
-  if (channel && channel.members.size > 0) {
-    return;
-  }
-
   if (channel) {
-    await channel.delete('Séance terminée');
+    if (channel.type !== ChannelType.GuildVoice) return;
+    if (channel.members.size > 0) return;
+
+    await channel.delete('Watchparty terminée');
   }
 
   await LetterboxdSelection.updateMany(
-    {
-      guildId: guild.id,
-      voiceChannelId: channelId
-    },
-    {
-      $unset: { voiceChannelId: 1 }
-    }
+    { guildId: guild.id, voiceChannelIds: channelId },
+    { $pull: { voiceChannelIds: channelId } }
+  );
+
+  await LetterboxdSelection.updateMany(
+    { guildId: guild.id, voiceChannelId: channelId },
+    { $unset: { voiceChannelId: 1 } }
   );
 
   console.log(
-    `[LETTERBOXD] Séance fermée : ${channelId}`
+    `[LETTERBOXD] Watchparty terminée : ${channelId}`
   );
-}
-
-function scheduleLetterboxdVoiceCleanup(
-  guild,
-  channelId,
-  delay = 30000
-) {
-  const previous = letterboxdVoiceTimers.get(channelId);
-
-  if (previous) clearTimeout(previous);
-
-  const timer = setTimeout(async () => {
-    letterboxdVoiceTimers.delete(channelId);
-
-    try {
-      await cleanupLetterboxdVoice(guild, channelId);
-    } catch (error) {
-      console.error(
-        '[LETTERBOXD] Nettoyage vocal :',
-        error
-      );
-    }
-  }, delay);
-
-  letterboxdVoiceTimers.set(channelId, timer);
-  timer.unref();
 }
 
 async function restoreLetterboxdVoices(guild) {
   const selections = await LetterboxdSelection.find({
     guildId: guild.id,
-    voiceChannelId: { $type: 'string' }
+    $or: [
+      { voiceChannelId: { $type: 'string' } },
+      { 'voiceChannelIds.0': { $exists: true } }
+    ]
   });
 
   for (const selection of selections) {
-    scheduleLetterboxdVoiceCleanup(
-      guild,
-      selection.voiceChannelId,
-      60000
-    );
-  }
+    const ids = [...new Set([
+      ...(selection.voiceChannelIds || []),
+      selection.voiceChannelId
+    ].filter(Boolean))];
 
-  console.log(
-    `✅ Letterboxd — ${selections.length} séance(s) restaurée(s)`
-  );
-}
+    for (const channelId of ids) {
+      const channel = await guild.channels.fetch(channelId)
+        .catch(error => {
+          if (error.code === 10003) return null;
+          throw error;
+        });
 
-client.on('voiceStateUpdate', (oldState, newState) => {
-  if (oldState.channelId === newState.channelId) return;
-
-  if (newState.channelId) {
-    const timer = letterboxdVoiceTimers.get(
-      newState.channelId
-    );
-
-    if (timer) {
-      clearTimeout(timer);
-      letterboxdVoiceTimers.delete(newState.channelId);
+      if (!channel) {
+        await cleanupLetterboxdVoice(guild, channelId);
+      }
     }
   }
 
-  if (
-    oldState.channelId &&
-    oldState.channel?.members.size === 0
-  ) {
-    LetterboxdSelection.exists({
-      guildId: oldState.guild.id,
-      voiceChannelId: oldState.channelId
-    }).then(exists => {
-      if (exists) {
-        scheduleLetterboxdVoiceCleanup(
-          oldState.guild,
-          oldState.channelId
-        );
-      }
-    }).catch(console.error);
+  console.log('✅ Letterboxd — Watchparties synchronisées');
+}
+
+client.on('voiceStateUpdate', async (oldState, newState) => {
+  if (oldState.channelId === newState.channelId) return;
+  if (!oldState.channelId) return;
+  if (oldState.channel?.members.size !== 0) return;
+
+  try {
+    await cleanupLetterboxdVoice(
+      oldState.guild,
+      oldState.channelId
+    );
+  } catch (error) {
+    console.error(
+      '[LETTERBOXD] Erreur suppression watchparty :',
+      error
+    );
   }
 });
 
@@ -10876,7 +10851,7 @@ if (
     interaction.customId.split('_').pop()
   );
 
-  const lockKey = `${interaction.guildId}:${tmdbId}`;
+  const lockKey = `${interaction.guildId}:${interaction.user.id}`;
 
   if (letterboxdVoiceLocks.has(lockKey)) {
     return interaction.editReply({
@@ -10909,49 +10884,34 @@ if (
       throw new Error('Catégorie cinéma introuvable.');
     }
 
-    let voice = null;
+const voice = await guild.channels.create({
+  name: (
+    selection.filmDisplayName ||
+    selection.film.title
+  ).slice(0, 100),
 
-    if (selection.voiceChannelId) {
-      voice = await guild.channels.fetch(
-        selection.voiceChannelId
-      ).catch(error => {
-        if (error.code === 10003) return null;
-        throw error;
-      });
-    }
+  type: ChannelType.GuildVoice,
+  parent: postChannel.parentId,
+  reason: 'Watchparty Letterboxd'
+});
 
-    if (!voice) {
-      voice = await guild.channels.create({
-        name: (
-          selection.filmDisplayName ||
-          selection.film.title
-        ).slice(0, 100),
-
-        type: ChannelType.GuildVoice,
-        parent: postChannel.parentId,
-        reason: 'Séance ouverte Letterboxd'
-      });
-
-      try {
-        selection.voiceChannelId = voice.id;
-        await selection.save();
-      } catch (error) {
-        await voice.delete().catch(console.error);
-        throw error;
+try {
+  await LetterboxdSelection.updateOne(
+    { _id: selection._id },
+    {
+      $addToSet: {
+        voiceChannelIds: voice.id
       }
-
-      console.log(
-        `[LETTERBOXD] Séance ouverte : ${voice.name}`
-      );
     }
+  );
+} catch (error) {
+  await voice.delete().catch(console.error);
+  throw error;
+}
 
-    if (voice.members.size === 0) {
-      scheduleLetterboxdVoiceCleanup(
-        guild,
-        voice.id,
-        120000
-      );
-    }
+console.log(
+  `[LETTERBOXD] Watchparty lancée : ${voice.name}`
+);
 
     const member = await guild.members.fetch(
       interaction.user.id
@@ -10968,7 +10928,7 @@ if (
           .setAccentColor(EMBED_COLOR)
           .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(
-              '# Séance ouverte\n' +
+              '# Watchparty lancée\n' +
               `-# Rejoins <#${voice.id}> pour regarder le film avec les autres membres.`
             )
           )
@@ -11093,15 +11053,7 @@ if (previousSelection) {
           .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(
               '# Film déjà sélectionné\n' +
-              `-# ${filmDisplayName} possède déjà sa fiche dans <#${previousChannel.id}>.`
-            )
-          )
-          .addActionRowComponents(
-            new ActionRowBuilder().addComponents(
-              new ButtonBuilder()
-                .setLabel('Voir le film')
-                .setStyle(ButtonStyle.Link)
-                .setURL(previousMessage.url)
+              `-# [${filmDisplayName}](${previousMessage.url}) possède déjà sa fiche dans <#${previousChannel.id}>.`
             )
           )
       ],
@@ -11192,14 +11144,6 @@ letterboxdDrawSessions.delete(drawId);
             new TextDisplayBuilder().setContent(
               '# Film sélectionné\n' +
               `-# Ton film a été sélectionné et publié dans <#${channel.id}>.`
-            )
-          )
-          .addActionRowComponents(
-            new ActionRowBuilder().addComponents(
-              new ButtonBuilder()
-                .setLabel('Voir ma sélection')
-                .setStyle(ButtonStyle.Link)
-                .setURL(publishedMessage.url)
             )
           )
       ],
