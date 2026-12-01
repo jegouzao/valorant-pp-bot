@@ -816,7 +816,7 @@ async function fetchVanityUses(guild) {
   try {
     const data = await guild.fetchVanityData();
 
-    if (!data || data.code !== 'valorant-pp') {
+    if (!data?.code) {
       return null;
     }
 
@@ -7636,9 +7636,8 @@ function buildReferralContainer(offer) {
     offer.displayStatus === 'suspended';
 
   if (isPending) {
-    const label = offer.displayStatus === 'suspended'
-      ? 'Offre temporairement suspendue'
-      : 'L\'offre est temporairement suspendue ou indisponible, réessaie plus tard !';
+  const label =
+  'L’offre est temporairement suspendue ou indisponible, réessaie plus tard !';
 
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
@@ -7798,9 +7797,7 @@ const filterActiveOffers = data =>
     )
   );
 
-const saved = filterActiveOffers(
-  await getConfigValue(configKey, {})
-);
+const saved = await getConfigValue(configKey, {});
 
 const messageIds = { ...saved };
 
@@ -7923,11 +7920,28 @@ const payload = {
               hasTicketButton(component.components || [])
             );
 
-          message = recentMessages.find(msg =>
-            msg.author.id === client.user.id &&
-            msg.flags.has(MessageFlags.IsComponentsV2) &&
-            hasTicketButton(msg.components)
-          ) || null;
+   const hasOfferTitle = (components = []) =>
+  components.some(component => {
+    const content = component.content || '';
+
+    const title = content
+      .split('\n')[0]
+      .replace(/<a?:\w+:\d+>/g, '')
+      .replace(/^#+\s*/, '')
+      .trim();
+
+    return title === offer.title ||
+      hasOfferTitle(component.components || []);
+  });
+
+message = recentMessages.find(msg =>
+  msg.author.id === client.user.id &&
+  msg.flags.has(MessageFlags.IsComponentsV2) &&
+  (
+    hasTicketButton(msg.components) ||
+    hasOfferTitle(msg.components)
+  )
+) || null;
         }
       }
 
@@ -9330,7 +9344,7 @@ if (initialVanityUses !== null) {
   vanityCache.set(guild.id, initialVanityUses);
 
   console.log(
-    `🔗 Lien public valorant-pp initialisé : ${initialVanityUses} utilisations`
+    `Lien public initialisé : ${initialVanityUses} utilisations`
   );
 } else {
   vanityCache.delete(guild.id);
@@ -16529,7 +16543,7 @@ if (currentVanityUses !== null) {
       usedInvite = null;
 
       console.log(
-        `🔗 Arrivée probablement via discord.gg/valorant-pp : ${member.id}`
+        `Arrivée probablement via le lien public : ${member.id}`
       );
     } else if (vanityDifference > 0) {
       usedInvite = null;
@@ -16562,7 +16576,9 @@ if (!welcomeChannel?.isTextBased()) {
 let inviterText = '-# Provenance : **non déterminée**';
 
 if (joinedViaVanity) {
-  inviterText = '-# Invité via **discord.gg/valorant-pp**';
+  inviterText = guild.vanityURLCode
+  ? `-# Invité via **discord.gg/${guild.vanityURLCode}**`
+  : '-# Invité via le lien public du serveur';
 } else if (usedInvite?.inviter?.id) {
   const inviterName =
     usedInvite.inviter.displayName ||
@@ -16603,7 +16619,7 @@ const avatar = await getPermanentAvatar(member.user)
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## <:Roles:1493046347337699499> NOUVEAU MEMBRE\n` +
+           `## <:join:1466957289813442721> NOUVEAU MEMBRE\n` +
 `-# **${member.user.tag}** (<@${member.id}>)\n` +
 `-# Compte Discord créé il y a **${accountAge}**\n` +
 inviterText
@@ -16680,7 +16696,7 @@ if (accountAgeDays < MIN_ACCOUNT_AGE_DAYS) {
         new SectionBuilder()
           .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(
-              `## <:Roles:1493073492856406156> COMPTE RESTREINT\n` +
+`## <:warning:1493378253446975619> COMPTE RESTREINT\n` +
               `-# **${member.user.tag}** (<@${member.id}>)\n` +
               `-# Compte créé il y a seulement **${accountAgeText}**`
             )
@@ -16892,7 +16908,7 @@ client.on('guildMemberRemove', async member => {
         new SectionBuilder()
           .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(
-              `## <:Roles:1493073492856406156> DÉPART DU SERVEUR\n` +
+`## <:warning:1493378253446975619> DÉPART DU SERVEUR\n` +
 `-# **${member.user.tag}** (<@${member.id}>)\n` +
 `-# A quitté le serveur après **${serverDuration}**`
             )
@@ -17176,8 +17192,9 @@ const timeoutContainer = new ContainerBuilder()
     new SectionBuilder()
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-  `## <:Roles:1493073492856406156> EXCLUSION TEMPORAIRE\n` +
-`-# **${newMember.user.tag}** (<@${newMember.id}>)\n` +
+
+`## <:warning:1493378253446975619> EXCLUSION TEMPORAIRE\n` +
+          `-# **${newMember.user.tag}** (<@${newMember.id}>)\n` +
 `-# L'exclusion prendra fin <t:${endUnix}:R>\n` +
 `-# ${moderatorText}${reason ? ` pour **${reason}**` : ' sans raison précisée'}`
 )
@@ -17482,7 +17499,7 @@ const banContainer = new ContainerBuilder()
     new SectionBuilder()
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          `## <:Roles:1493073492856406156> BANNISSEMENT\n` +
+`## <:warning:1493378253446975619> BANNISSEMENT\n` +
 `-# **${user.tag}** (<@${user.id}>)\n` +
 `-# A été définitivement exclu du serveur\n` +
 `-# ${moderatorText}${reason ? ` pour **${reason}**` : ' sans raison précisée'}`
