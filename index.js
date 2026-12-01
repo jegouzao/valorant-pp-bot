@@ -10743,11 +10743,10 @@ if (
     if (
       !botMember.permissions.has(
         PermissionFlagsBits.ManageRoles
-      ) ||
-      !member.manageable
+      )
     ) {
       throw new Error(
-        'Permissions insuffisantes pour gérer ce membre.'
+        'Permissions insuffisantes pour gérer les rôles.'
       );
     }
 
@@ -10777,26 +10776,19 @@ if (
 
     // ATTRIBUTION FINALE DES RÔLES
 
-    const finalRoles = new Set(
-      member.roles.cache.keys()
-    );
-
-    finalRoles.delete(member.guild.id);
-
     for (const roleId of rolesToRemove) {
-      finalRoles.delete(roleId);
+      await member.roles.remove(
+        roleId,
+        'Personnalisation communautaire'
+      );
     }
 
     for (const roleId of rolesToAdd) {
-      finalRoles.add(roleId);
+      await member.roles.add(
+        roleId,
+        'Personnalisation communautaire'
+      );
     }
-
-if (rolesToAdd.size || rolesToRemove.size) {
-  await member.roles.set(
-    [...finalRoles],
-    'Personnalisation communautaire'
-  );
-}
 
 const updatedMember = await interaction.guild.members.fetch({
   user: member.id,
