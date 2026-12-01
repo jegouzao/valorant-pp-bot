@@ -2137,8 +2137,7 @@ async function buildLetterboxdProfilePanel(guild, userId) {
     new TextDisplayBuilder().setContent(
       profile
         ? `# ${emoji} Compte associé : [${profile.username}](https://letterboxd.com/${profile.username}/) <a:status_active:1577264308415504465>`
-        : `# ${emoji} Mon profil Letterboxd\n` +
-          '-# Associe ton compte Letterboxd pour accéder directement à ta watchlist et personnaliser tes tirages.'
+        : `# ${emoji} Mon profil Letterboxd`
     )
   );
 
@@ -10973,16 +10972,7 @@ if (
               `-# Rejoins <#${voice.id}> pour regarder le film avec les autres membres.`
             )
           )
-          .addActionRowComponents(
-            new ActionRowBuilder().addComponents(
-              new ButtonBuilder()
-                .setLabel('Rejoindre la séance')
-                .setStyle(ButtonStyle.Link)
-                .setURL(
-                  `https://discord.com/channels/${guild.id}/${voice.id}`
-                )
-            )
-          )
+ 
       ],
       flags: MessageFlags.IsComponentsV2,
       allowedMentions: { parse: [] }
