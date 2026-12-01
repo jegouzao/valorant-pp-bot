@@ -546,12 +546,23 @@ async function organizeRoles(guild, resources) {
     availablePositions
   );
 
-  await guild.roles.setPositions(
-    roles.map((role, index) => ({
-      role: role.id,
-      position: availablePositions[index]
-    }))
-  );
+for (const role of [...roles].reverse()) {
+  await guild.roles.fetch();
+
+  const currentRole = guild.roles.cache.get(role.id);
+
+  if (!currentRole || !currentRole.editable) {
+    throw new Error(
+      `Impossible de déplacer le rôle : ${role.name}`
+    );
+  }
+
+  console.log(`[SETUP] Réorganisation : ${role.name}`);
+
+  await currentRole.setPosition(1);
+
+  await new Promise(resolve => setTimeout(resolve, 500));
+}
 }
 
 // ============================================================
