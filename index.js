@@ -1489,55 +1489,69 @@ function buildRulesContainer() {
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `## <:Roles:1493046347337699499> RÈGLEMENT — VALORANT PP\n` +
-        `-# ᴀꜰᴋ / ʟᴇᴀᴠᴇ / ꜰᴀᴜx ᴘᴇᴀᴋ ʀᴀɴᴋ ꜱᴀɴᴄᴛɪᴏɴɴᴇꜱ\n` +
-        `-# ᴀ ᴘᴀʀᴛ ᴄᴀ, **NO RULES**\n` +
-        `-# ᴄᴀ ɴᴇ ᴘʟᴀɪʀᴀ ᴘᴀꜱ ᴀ ᴛᴏᴜꜱ, _*ᴍᴀɪꜱ ᴀ ʟᴀ ɢʀᴀɴᴅᴇ ᴍᴀᴊᴏʀɪᴛᴇ*_\n` +
-        `-# ᴘᴀꜱ ᴅᴇ ʟɪᴍɪᴛᴇꜱ ᴀᴜ ɴɪᴠᴇᴀᴜ ᴅᴇ ʟ'ᴇǫᴜɪᴘᴇᴍᴇɴᴛ ᴏᴜ ᴅᴇꜱ ᴅᴇᴄɪʙᴇʟꜱ\n` +
-        `-# ᴏɴ ᴇꜱᴛ ʟᴀ ᴘᴏᴜʀ __ᴄʀɪᴇʀ ᴅᴇ ʀɪʀᴇ__, ᴇᴛ __ʀᴇɴᴛʀᴇʀ ᴅᴇꜱ ᴄʟɪᴘꜱ__`
+        `# <:Roles:1493046347337699499> Règlement — VALORANT PP\n` +
+        `-# Fonctionnement des parties privées et du classement.`
       )
     )
 
     .addSeparatorComponents(
       new SeparatorBuilder()
-        .setSpacing(SeparatorSpacingSize.Large)
+        .setSpacing(SeparatorSpacingSize.Small)
     )
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `### ʙᴀʀᴇᴍᴇ ᴅᴇꜱ ᴘᴏɪɴᴛꜱ\n` +
-        `<:boost:1488545490189549629> **ᴘᴀʀᴛɪᴇ ɢᴀɢɴᴇᴇ** : ${RR_EMOJIS.WIN_36}${RR_EMOJIS.RR_ROSE} ᴀᴠᴇᴄ ʟᴇ ʙᴏᴏꜱᴛ ᴅᴇ ꜱᴇʀᴠᴇᴜʀ\n` +
-        `<:tag:1497390943928586300> **ᴘᴀʀᴛɪᴇ ɢᴀɢɴᴇᴇ** : ${RR_EMOJIS.WIN_33}${RR_EMOJIS.RR_GOLD} ᴀᴠᴇᴄ ʟᴇ ᴛᴀɢ ᴅᴇ ꜱᴇʀᴠᴇᴜʀ\n` +
-        `<:VPP:1493046369076777110> **ᴘᴀʀᴛɪᴇ ɢᴀɢɴᴇᴇ** : ${RR_EMOJIS.WIN_30}${RR_EMOJIS.RR_GREEN} ᴘᴏᴜʀ ᴜɴ ᴍᴇᴍʙʀᴇ ꜱᴛᴀɴᴅᴀʀᴅ\n` +
-        `<:VPP:1493046369076777110> **ᴘᴀʀᴛɪᴇ ᴘᴇʀᴅᴜᴇ** : ${RR_EMOJIS.LOSS_15}${RR_EMOJIS.RR_RED} ᴘᴏᴜʀ ᴛᴏᴜꜱ ʟᴇꜱ ᴍᴇᴍʙʀᴇꜱ`
+        `## Règles de participation\n` +
+        `**Liberté de jeu, respect des engagements.**\n` +
+        `-# Les absences, abandons de partie et fausses déclarations de peak rank sont sanctionnés.\n` +
+        `-# Pour le reste, amusez-vous et profitez des parties.`
       )
     )
 
     .addSeparatorComponents(
       new SeparatorBuilder()
-        .setSpacing(SeparatorSpacingSize.Large)
+        .setSpacing(SeparatorSpacingSize.Small)
     )
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `### ᴇǫᴜɪʟɪʙʀᴀɢᴇ\n` +
-        `-# **ʙᴏᴏᴍʙᴏᴛ ᴇꜱᴛ ᴀᴜᴛᴏᴍᴀᴛɪꜱᴇ ᴘᴏᴜʀ ᴇǫᴜɪʟɪʙʀᴇʀ ɪɴᴛᴇʟʟɪɢᴇᴍᴍᴇɴᴛ**\n` +
-        `-# **ɢʀᴀᴄᴇ ᴀᴜ ᴘᴇᴀᴋ ʀᴀɴᴋ ꜰᴏᴜʀɴɪ ʟᴏʀꜱ ᴅᴇ ʟ'ɪɴꜱᴄʀɪᴘᴛɪᴏɴ**\n` +
-        `-# ꜱɪ ᴠᴏᴜꜱ ᴀᴍᴇʟɪᴏʀᴇᴢ ᴠᴏᴛʀᴇ ʀᴀɴɢ, ᴜᴛɪʟɪꜱᴇᴢ ʟᴇ ʙᴏᴜᴛᴏɴ **RANK UP**`
+        `## Barème des points\n` +
+        `${RR_EMOJIS.WIN_36}${RR_EMOJIS.RR_ROSE} **Victoire — Booster**\n` +
+        `${RR_EMOJIS.WIN_33}${RR_EMOJIS.RR_GOLD} **Victoire — Tag serveur**\n` +
+        `${RR_EMOJIS.WIN_30}${RR_EMOJIS.RR_GREEN} **Victoire — Membre standard**\n` +
+        `${RR_EMOJIS.LOSS_15}${RR_EMOJIS.RR_RED} **Défaite**\n` +
+        `-# Les points obtenus déterminent votre position dans le classement mensuel.`
       )
     )
 
     .addSeparatorComponents(
       new SeparatorBuilder()
-        .setSpacing(SeparatorSpacingSize.Large)
+        .setSpacing(SeparatorSpacingSize.Small)
     )
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `### ᴄʟᴀꜱꜱᴇᴍᴇɴᴛꜱ ᴍᴇɴꜱᴜᴇʟꜱ\n` +
-        `-# <:TopLeaderboard:1465709888729776296> ᴛᴏᴘ ʟᴇᴀᴅᴇʀʙᴏᴀʀᴅ\n` +
-        `-# <:OG:1493378552941252788> ᴛᴏᴘ ᴄʟɪᴘꜱ\n` +
-        `-# ʟᴇꜱ ʀᴇꜱᴜʟᴛᴀᴛꜱ ꜱᴏɴᴛ ᴀɴɴᴏɴᴄᴇꜱ ᴅᴀɴꜱ <#${VALORANT_ACTIVITIES_CHANNEL_ID}>`
+        `## Équilibrage des équipes\n` +
+        `**Des équipes équilibrées automatiquement.**\n` +
+        `-# Boombot compose les équipes à partir du peak rank renseigné par chaque joueur lors de son inscription.\n\n` +
+        `**Votre rang a évolué ?**\n` +
+        `-# Utilisez le bouton Rank Up disponible dans le guide pour actualiser votre profil.`
+      )
+    )
+
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `## Classements mensuels\n` +
+        `<:TopLeaderboard:1465709888729776296> **Top Leaderboard**\n` +
+        `-# Classement des joueurs selon les RR accumulés durant le mois.\n\n` +
+        `<:OG:1493378552941252788> **Top Clips**\n` +
+        `-# Retrouvez les meilleurs clips de la communauté.\n\n` +
+        `-# Les résultats sont publiés dans <#${VALORANT_ACTIVITIES_CHANNEL_ID}>.`
       )
     );
 }
