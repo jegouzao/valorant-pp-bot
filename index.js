@@ -1547,10 +1547,8 @@ function buildRulesContainer() {
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         `**Classements mensuels**\n` +
-        `-# <:TopLeaderboard:1465709888729776296> **Top Leaderboard**\n` +
-        `-# Classement des joueurs selon les RR accumulés durant le mois.\n` +
-        `-# <:OG:1493378552941252788> **Top Clips**\n` +
-        `-# Retrouvez les meilleurs clips de la communauté.\n` +
+        `-# <:TopLeaderboard:1465709888729776296> **Top Leaderboard** : Classement des joueurs selon les RR accumulés durant le mois.\n` +
+        `-# <:OG:1493378552941252788> **Top Clips** : Retrouvez les meilleurs clips de la communauté.\n` +
         `-# Les résultats sont publiés dans <#${VALORANT_ACTIVITIES_CHANNEL_ID}>.`
       )
     );
@@ -1597,10 +1595,10 @@ function buildPersonalizationPanel() {
 
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      '# PERSONNALISE TON EXPÉRIENCE\n' +
-      'Notre communauté rassemble plusieurs univers. ' +
-      'Sélectionne ceux qui t’intéressent pour accéder ' +
-      'aux salons et fonctionnalités qui te correspondent.'
+      '# <:personalization:1472204370081747046> PERSONNALISE TON EXPÉRIENCE\n' +
+'-# Notre communauté rassemble plusieurs univers. ' +
+'Sélectionne ceux qui t’intéressent pour accéder ' +
+'aux salons et fonctionnalités qui te correspondent.'
     )
   );
 
@@ -1628,8 +1626,8 @@ function buildPersonalizationPanel() {
     container.addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         `## ${section.emoji} ${section.title}\n` +
-        `${section.description}\n` +
-        `-# ${section.details}`
+`-# ${section.description}\n` +
+`-# ${section.details}`
       )
     );
   }
@@ -6062,13 +6060,14 @@ const location = listing.location
     const header =
     `### ${emoji ? emoji + ' ' : ''}${title}`;
 
-  const info = [
+const info = [
     `# ${price}`,
     ...(platform === 'vinted'
       ? ['-# Prix incluant les frais de protection Vinted']
       : []),
     ...details.map(detail => `-# ${detail}`),
-    ...(location ? [`-# ${location}`] : [])
+    ...(location ? [`-# ${location}`] : []),
+    ...(search.mentions ? [`-# <@${search.userId}>`] : [])
   ].join('\n');
 
   const container = new ContainerBuilder()
@@ -6127,13 +6126,6 @@ const location = listing.location
       )
     );
 
-      if (search.mentions) {
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `-# <@${search.userId}>`
-      )
-    );
-  }
 
   return container;
 }
