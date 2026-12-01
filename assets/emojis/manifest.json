@@ -1,0 +1,410 @@
+{
+  "RANK_Unranked": {
+    "filename": "rank_unranked.png",
+    "animated": false
+  },
+  "RANK_Radiant": {
+    "filename": "rank_radiant.png",
+    "animated": false
+  },
+  "RANK_Immortal 3": {
+    "filename": "rank_immortal_3.png",
+    "animated": false
+  },
+  "RANK_Immortal 2": {
+    "filename": "rank_immortal_2.png",
+    "animated": false
+  },
+  "RANK_Immortal 1": {
+    "filename": "rank_immortal_1.png",
+    "animated": false
+  },
+  "RANK_Ascendant 3": {
+    "filename": "rank_ascendant_3.png",
+    "animated": false
+  },
+  "RANK_Ascendant 2": {
+    "filename": "rank_ascendant_2.png",
+    "animated": false
+  },
+  "RANK_Ascendant 1": {
+    "filename": "rank_ascendant_1.png",
+    "animated": false
+  },
+  "RANK_Diamond 3": {
+    "filename": "rank_diamond_3.png",
+    "animated": false
+  },
+  "RANK_Diamond 2": {
+    "filename": "rank_diamond_2.png",
+    "animated": false
+  },
+  "RANK_Diamond 1": {
+    "filename": "rank_diamond_1.png",
+    "animated": false
+  },
+  "RANK_Platinum 3": {
+    "filename": "rank_platinum_3.png",
+    "animated": false
+  },
+  "RANK_Platinum 2": {
+    "filename": "rank_platinum_2.png",
+    "animated": false
+  },
+  "RANK_Platinum 1": {
+    "filename": "rank_platinum_1.png",
+    "animated": false
+  },
+  "RANK_Gold 3": {
+    "filename": "rank_gold_3.png",
+    "animated": false
+  },
+  "RANK_Gold 2": {
+    "filename": "rank_gold_2.png",
+    "animated": false
+  },
+  "RANK_Gold 1": {
+    "filename": "rank_gold_1.png",
+    "animated": false
+  },
+  "RANK_Silver 3": {
+    "filename": "rank_silver_3.png",
+    "animated": false
+  },
+  "RANK_Silver 2": {
+    "filename": "rank_silver_2.png",
+    "animated": false
+  },
+  "RANK_Silver 1": {
+    "filename": "rank_silver_1.png",
+    "animated": false
+  },
+  "RANK_Bronze 3": {
+    "filename": "rank_bronze_3.png",
+    "animated": false
+  },
+  "RANK_Bronze 2": {
+    "filename": "rank_bronze_2.png",
+    "animated": false
+  },
+  "RANK_Bronze 1": {
+    "filename": "rank_bronze_1.png",
+    "animated": false
+  },
+  "RANK_Iron 3": {
+    "filename": "rank_iron_3.png",
+    "animated": false
+  },
+  "RANK_Iron 2": {
+    "filename": "rank_iron_2.png",
+    "animated": false
+  },
+  "RANK_Iron 1": {
+    "filename": "rank_iron_1.png",
+    "animated": false
+  },
+  "PERSONALIZATION": {
+    "filename": "personalization.png",
+    "animated": false
+  },
+  "VALORANT": {
+    "filename": "valorant.png",
+    "animated": false
+  },
+  "CINEMA": {
+    "filename": "cinema.png",
+    "animated": false
+  },
+  "BONS_PLANS": {
+    "filename": "bons_plans.png",
+    "animated": false
+  },
+  "SURVEILLANCE": {
+    "filename": "surveillance.png",
+    "animated": false
+  },
+  "TOP1": {
+    "filename": "top1.png",
+    "animated": false
+  },
+  "OG": {
+    "filename": "og.png",
+    "animated": false
+  },
+  "ORGANIZER": {
+    "filename": "valorant.png",
+    "animated": false
+  },
+  "WINNER": {
+    "filename": "winner.png",
+    "animated": false
+  },
+  "SERVER_TAG": {
+    "filename": "server_tag.png",
+    "animated": false
+  },
+  "BOOSTER": {
+    "filename": "booster.png",
+    "animated": false
+  },
+  "PARALLELOGRAM_FULL": {
+    "filename": "parallelogram_full.png",
+    "animated": false
+  },
+  "PARALLELOGRAM_EMPTY": {
+    "filename": "parallelogram_empty.png",
+    "animated": false
+  },
+  "WIN_30": {
+    "filename": "win_30.png",
+    "animated": false
+  },
+  "RR_GREEN": {
+    "filename": "rr_green.png",
+    "animated": false
+  },
+  "WIN_33": {
+    "filename": "win_33.png",
+    "animated": false
+  },
+  "RR_GOLD": {
+    "filename": "rr_gold.png",
+    "animated": false
+  },
+  "WIN_36": {
+    "filename": "win_36.png",
+    "animated": false
+  },
+  "RR_ROSE": {
+    "filename": "rr_rose.png",
+    "animated": false
+  },
+  "LOSS_15": {
+    "filename": "loss_15.png",
+    "animated": false
+  },
+  "RR_RED": {
+    "filename": "rr_red.png",
+    "animated": false
+  },
+  "STATUS_ACTIVE": {
+    "filename": "status_active.gif",
+    "animated": true
+  },
+  "STATUS_PAUSE": {
+    "filename": "status_pause.gif",
+    "animated": true
+  },
+  "NOTIF_ACTIVE": {
+    "filename": "notif_active.gif",
+    "animated": true
+  },
+  "NOTIF_DISABLED": {
+    "filename": "notif_disabled.png",
+    "animated": false
+  },
+  "CLIP": {
+    "filename": "clip.png",
+    "animated": false
+  },
+  "CLIP_OF_MONTH": {
+    "filename": "clip_of_month.png",
+    "animated": false
+  },
+  "LIKE": {
+    "filename": "like.png",
+    "animated": false
+  },
+  "JOIN": {
+    "filename": "join.png",
+    "animated": false
+  },
+  "WARNING": {
+    "filename": "warning.png",
+    "animated": false
+  },
+  "CHECK": {
+    "filename": "check.png",
+    "animated": false
+  },
+  "PP": {
+    "filename": "pp.png",
+    "animated": false
+  },
+  "TEAM": {
+    "filename": "team.png",
+    "animated": false
+  },
+  "GAME": {
+    "filename": "game.png",
+    "animated": false
+  },
+  "TAG_ALT": {
+    "filename": "tag_alt.png",
+    "animated": false
+  },
+  "BOOSTER_ALT": {
+    "filename": "booster_alt.png",
+    "animated": false
+  },
+  "SYSTEM_ROLE_1": {
+    "filename": "system_role_1.png",
+    "animated": false
+  },
+  "SYSTEM_ROLE_2": {
+    "filename": "system_role_2.png",
+    "animated": false
+  },
+  "SYSTEM_ROLE_3": {
+    "filename": "system_role_3.png",
+    "animated": false
+  },
+  "SYSTEM_ROLE_4": {
+    "filename": "system_role_4.png",
+    "animated": false
+  },
+  "LETTERBOXD_ID": {
+    "filename": "letterboxd_id.png",
+    "animated": false
+  },
+  "LIKE_ID": {
+    "filename": "like.png",
+    "animated": false
+  },
+  "LEADERBOARD_PREVIOUS_ID": {
+    "filename": "leaderboard_previous_id.png",
+    "animated": false
+  },
+  "LEADERBOARD_NEXT_ID": {
+    "filename": "leaderboard_next_id.png",
+    "animated": false
+  },
+  "GAME_BUTTON_1_ID": {
+    "filename": "game_button_1_id.png",
+    "animated": false
+  },
+  "GAME_BUTTON_2_ID": {
+    "filename": "game_button_2_id.png",
+    "animated": false
+  },
+  "EXTRA_AIDEMOBILIJEUNE": {
+    "filename": "aidemobilijeune.png",
+    "animated": false
+  },
+  "EXTRA_AIDESETUDIANTES": {
+    "filename": "aidesetudiantes.png",
+    "animated": false
+  },
+  "EXTRA_AIDESLOGEMENT": {
+    "filename": "aideslogement.png",
+    "animated": false
+  },
+  "EXTRA_AIDESMOBILITE": {
+    "filename": "aidesmobilite.png",
+    "animated": false
+  },
+  "EXTRA_AIDESPERMIS": {
+    "filename": "aidespermis.png",
+    "animated": false
+  },
+  "EXTRA_AUTRESAIDES": {
+    "filename": "autresaides.png",
+    "animated": false
+  },
+  "EXTRA_CONTRATENGAGEMENTJEUNE": {
+    "filename": "contratengagementjeune.png",
+    "animated": false
+  },
+  "EXTRA_FONDSAIDEJEUNES": {
+    "filename": "fondsaidejeunes.png",
+    "animated": false
+  },
+  "EXTRA_PRIMEACTIVITE": {
+    "filename": "primeactivite.png",
+    "animated": false
+  },
+  "EXTRA_RSAJEUNEACTIF": {
+    "filename": "rsajeuneactif.png",
+    "animated": false
+  },
+  "EXTRA_SERVICECIVIQUE": {
+    "filename": "servicecivique.png",
+    "animated": false
+  },
+  "EXTRA_JOKO": {
+    "filename": "joko.png",
+    "animated": false
+  },
+  "EXTRA_UNIBET": {
+    "filename": "unibet.png",
+    "animated": false
+  },
+  "EXTRA_TRADEREPUBLIC": {
+    "filename": "traderepublic.png",
+    "animated": false
+  },
+  "EXTRA_COINBASE": {
+    "filename": "coinbase.png",
+    "animated": false
+  },
+  "EXTRA_FORTUNEO": {
+    "filename": "fortuneo.png",
+    "animated": false
+  },
+  "EXTRA_BETCLIC": {
+    "filename": "betclic.png",
+    "animated": false
+  },
+  "EXTRA_TRADING212": {
+    "filename": "trading212.png",
+    "animated": false
+  },
+  "EXTRA_PASSCULTURE": {
+    "filename": "passculture.png",
+    "animated": false
+  },
+  "EXTRA_REVOLUT": {
+    "filename": "revolut.png",
+    "animated": false
+  },
+  "EXTRA_SWISSBORG": {
+    "filename": "swissborg.png",
+    "animated": false
+  },
+  "EXTRA_WINAMAX": {
+    "filename": "winamax.png",
+    "animated": false
+  },
+  "EXTRA_IGRAAL": {
+    "filename": "igraal.png",
+    "animated": false
+  },
+  "EXTRA_PMU": {
+    "filename": "pmu.png",
+    "animated": false
+  },
+  "EXTRA_FINARY": {
+    "filename": "finary.png",
+    "animated": false
+  },
+  "EXTRA_BETSSON": {
+    "filename": "betsson.png",
+    "animated": false
+  },
+  "EXTRA_BOURSOBANK": {
+    "filename": "boursobank.png",
+    "animated": false
+  },
+  "EXTRA_VINTED": {
+    "filename": "vinted.png",
+    "animated": false
+  },
+  "EXTRA_EBAY": {
+    "filename": "ebay.png",
+    "animated": false
+  },
+  "EXTRA_LEBONCOIN": {
+    "filename": "leboncoin.png",
+    "animated": false
+  }
+}

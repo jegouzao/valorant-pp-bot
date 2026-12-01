@@ -12,10 +12,16 @@ const Config = require('./models/Config');
 const Game = require('./models/Game');
 const Clip = require('./models/Clip');
 const maps = require('./config/maps');
+const SERVER = require('./config/server');
+const EMOJIS = SERVER.EMOJIS;
 const mongoose = require('mongoose');
+
+const {
+  connectDatabase
+} = require('./config/database');
+
 async function initMongo() {
-  await mongoose.connect(process.env.MONGO_URI);
-  console.log('✅ MongoDB connecté');
+  await connectDatabase();
 }
 const http = require('http');
 const PORT = process.env.PORT || 3000;
@@ -60,60 +66,8 @@ const {
   Events,
   Partials,
 } = require('discord.js');
-const rankEmojis = {
-  Unranked: '<:Unranked:1465744234182086789>',
-  'Radiant': '<:Radiant:1461399011712958703>',
-  'Immortal 3': '<:Immortal_3:1461399034165068063>',
-  'Immortal 2': '<:Immortal_2:1461399056449274171>',
-  'Immortal 1': '<:Immortal_1:1461399078616170516>',
-  'Ascendant 3': '<:Ascendant_3:1461399102116856001>',
-  'Ascendant 2': '<:Ascendant_2:1461399120240574586>',
-  'Ascendant 1': '<:Ascendant_1:1461399137076379648>',
-  'Diamond 3': '<:Diamond_3:1461399154805964963>',
-  'Diamond 2': '<:Diamond_2:1461399171838902292>',
-  'Diamond 1': '<:Diamond_1:1461399187362152480>',
-  'Platinum 3': '<:Platinum_3:1461399203065368619>',
-  'Platinum 2': '<:Platinum_2:1461399220035784928>',
-  'Platinum 1': '<:Platinum_1:1461399234778501345>',
-  'Gold 3': '<:Gold_3:1461399252814135338>',
-  'Gold 2': '<:Gold_2:1461399269151084604>',
-  'Gold 1': '<:Gold_1:1461399285429043251>',
-  'Silver 3': '<:Silver_3:1461399305993846785>',
-  'Silver 2': '<:Silver_2:1461399321642532874>',
-  'Silver 1': '<:Silver_1:1461399338965270538>',
-  'Bronze 3': '<:Bronze_3:1461399355465666722>',
-  'Bronze 2': '<:Bronze_2:1461399372779749457>',
-  'Bronze 1': '<:Bronze_1:1461399395605024972>',
-  'Iron 3': '<:Iron_3:1461399413619429472>',
-  'Iron 2': '<:Iron_2:1461399435924865127>',
-  'Iron 1': '<:Iron_1:1461399458246955195>',};
-const RANK_ROLES = {
-      Radiant: '1114187578866933790',
-      Immortal3: '1114182691550658650',
-      Immortal2: '1461352160850870427',
-      Immortal1: '1461352201267188046',
-      Ascendant3: '1114186784574812332',
-      Ascendant2: '1461352272075292844',
-      Ascendant1: '1461352294237868222',
-      Diamond3: '1114187919662522429',
-      Diamond2: '1461352361355378688',
-      Diamond1: '1461352408788762738',
-      Platinum3: '1113191909876318268',
-      Platinum2: '1461352440132800768',
-      Platinum1: '1461352460227580111',
-      Gold3: '1113191866888884274',
-      Gold2: '1461352488623014026',
-      Gold1: '1461352505257754888',
-      Silver3: '1113191838657020074',
-      Silver2: '1461352528250933369',
-      Silver1: '1461352567647768729',
-      Bronze3: '1113191790967799889',
-      Bronze2: '1461352629182529740',
-      Bronze1: '1461352645309759508',
-      Iron3: '1461352661684064309',
-      Iron2: '1461352687777091666',
-      Iron1: '1461352715631460516'
-    };
+const rankEmojis = SERVER.RANK_EMOJIS;
+const RANK_ROLES = SERVER.RANK_ROLES;
     const RANK_UP_ORDER = [
   'Iron1',
   'Iron2',
@@ -213,12 +167,12 @@ function formatAccountAge(createdAt) {
   return `${days} jour${days > 1 ? 's' : ''}`;
 }
 
-const CLIPFARMING_CHANNEL_ID = '1473461253681971425';
+const CLIPFARMING_CHANNEL_ID = SERVER.CLIPFARMING_CHANNEL_ID;
 const spamMap = new Map();
 const spamStrikeMap = new Map();
 const SPAM_INTERVAL = 5000; // 5 secondes
 const STRIKE_WINDOW_MS = 24 * 60 * 60 * 1000; // 24h
-const SERVER_TAG_ROLE_ID = '1497390571051024615'; // rôle donné quand le membre porte ton tag serveur
+const SERVER_TAG_ROLE_ID = SERVER.SERVER_TAG_ROLE_ID;
 const SERVER_TAG_GUILD_ID = process.env.GUILD_ID;
 let saveTimeouts = new Map();
 function getActiveStrike(strikeMap, userId, now = Date.now()) {
@@ -517,36 +471,38 @@ await registrationMsg.edit(editPayload);
 }
 
 
-const COMMUNITY_CATEGORY_ID = '1462477754208616750';
-const ROLE_VERIFIE = '1461354176931041312';
-const ROLE_JOUEUR_PP = '1577333238484172911';
-const ROLE_VALORANT = '1577334917870780496';
+const {
+  COMMUNITY_CATEGORY_ID,
+  ROLE_VERIFIE,
+  ROLE_JOUEUR_PP,
+  ROLE_VALORANT
+} = SERVER;
 const PERSONALIZATION_CONFIG = {
-  channelId: '1577342862025040043',
+  channelId: SERVER.ONBOARDING_CHANNEL_ID,
 
   interests: [
     {
       roleId: ROLE_VALORANT,
       label: 'VALORANT',
-      emoji: '<:VALORANT_PP:1493046347337699499>',
+      emoji: EMOJIS.VALORANT,
       description: 'Parties personnalisées, classement et clips'
     },
     {
-      roleId: '1577342626917781534',
+      roleId: SERVER.ROLE_CINEMA,
       label: 'Septième Art',
-      emoji: '<:cinema:1577386620817248379>',
+      emoji: EMOJIS.CINEMA,
       description: 'Cinéma, Letterboxd et watchparties'
     },
     {
-      roleId: '1577342639097909300',
+      roleId: SERVER.ROLE_BONS_PLANS,
       label: 'Bons plans',
-      emoji: '<:bonplan:1577386635992236234>',
+      emoji: EMOJIS.BONS_PLANS,
       description: 'Offres, parrainages et aides publiques'
     },
     {
-      roleId: '1577342641597714532',
+      roleId: SERVER.ROLE_SURVEILLANCE,
       label: 'Surveillance',
-      emoji: '<:surveillance:1577386592115490948>',
+      emoji: EMOJIS.SURVEILLANCE,
       description: 'Surveillance des annonces en ligne'
     }
   ]
@@ -569,12 +525,14 @@ const PERSONALIZATION_SESSION_DURATION =
     }
   }
 }, 60 * 1000).unref();
-const AUTO_CREATE_VC_ID = '1479547523201896490'; // ← mets ici l'id du vocal "créer"
-const TEMP_VOCAL_CATEGORY_ID = '1479549016466395217';
-const WELCOME_CHANNEL_ID = '1474066060528451743';
+const {
+  AUTO_CREATE_VC_ID,
+  TEMP_VOCAL_CATEGORY_ID,
+  WELCOME_CHANNEL_ID,
+  VALORANT_ACTIVITIES_CHANNEL_ID
+} = SERVER;
 
 const ACTIVITIES_CHANNEL_ID = WELCOME_CHANNEL_ID;
-const VALORANT_ACTIVITIES_CHANNEL_ID = '1461346832591360173';
 
 function getPreviousMonthKey(monthKey) {
   const [year, month] = monthKey.split('-').map(Number);
@@ -687,7 +645,7 @@ const mediaTitle =
 
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          `## <:OG:1493378552941252788> ${mediaTitle} DE <@${clip.authorId}>\n`
+          `## ${EMOJIS.CLIP} ${mediaTitle} DE <@${clip.authorId}>\n`
         )
       )
 
@@ -698,7 +656,7 @@ const mediaTitle =
       .setCustomId(
         `clip_like_${clip._id}`
       )
-      .setEmoji('1493650946583040000')
+      .setEmoji(EMOJIS.LIKE_ID)
       .setLabel(
         `${likes} like${likes > 1 ? 's' : ''}`
       )
@@ -802,9 +760,8 @@ function getModeratorName(guild, moderator) {
 
 // ✅ Salons vocaux à ne jamais supprimer automatiquement
 const EXEMPT_VC_IDS = [
-  '1479551340635095270',
-  '1479547523201896490', // ✅ salon "créer" à ne jamais supprimer
-  '1488654880385007729', // ✅ salon fixe à ne jamais supprimer
+  AUTO_CREATE_VC_ID,
+  ...SERVER.PROTECTED_VC_IDS
 ];
 
 
@@ -903,23 +860,23 @@ async function restoreSpectatorNickname(member) {
 }
 
 const BADGES = {
-  TOP1: '<:TopLeaderboard:1465709888729776296>',
-
-  OG: '<:OG:1544365215565619360>',
-  ORGANIZER: '<:Roles:1493046347337699499>',
-  WINNER: '<:Vainqueur:1544365369253171282>',
-
-  SERVER_TAG: '<:tag:1497390943928586300>',
-  BOOSTER: '<:Bonus20:1492125876437913641>'
+  TOP1: EMOJIS.TOP1,
+  OG: EMOJIS.OG,
+  ORGANIZER: EMOJIS.ORGANIZER,
+  WINNER: EMOJIS.WINNER,
+  SERVER_TAG: EMOJIS.SERVER_TAG,
+  BOOSTER: EMOJIS.BOOSTER
 };
 
 
-const ROLE_NOTIF_PP = '1468458885357502599';
-const BOT_OWNER_ID = '1471602146964406365';
-const ORGANIZER_ROLE_ID = '1461348856100028439';
-const OG_ROLE_ID = '1544361324556062812';
-const WINNER_ROLE_ID = '1544361311067045928';
-const BOOSTER_ROLE_ID = '1134168535866806314';
+const {
+  ROLE_NOTIF_PP,
+  BOT_OWNER_ID,
+  ORGANIZER_ROLE_ID,
+  OG_ROLE_ID,
+  WINNER_ROLE_ID,
+  BOOSTER_ROLE_ID
+} = SERVER;
 
 const RR_VALUES = {
   WIN: 30,
@@ -928,27 +885,27 @@ const RR_VALUES = {
   LOSS: -15,
 };
 
-const PARALLELOGRAM_FULL = '<:plein:1544373192469123163>';
-const PARALLELOGRAM_EMPTY = '<:vide:1544373488725393489>';
+const PARALLELOGRAM_FULL = EMOJIS.PARALLELOGRAM_FULL;
+const PARALLELOGRAM_EMPTY = EMOJIS.PARALLELOGRAM_EMPTY;
 
 const RR_EMOJIS = {
-  WIN_30: '<:rr_plus_30:1493259044893360200>',
-  RR_GREEN: '<:rr_green:1493259054804369408>',
+  WIN_30: EMOJIS.WIN_30,
+  RR_GREEN: EMOJIS.RR_GREEN,
 
-  WIN_33: '<:33_gold:1497395187415126127>',
-  RR_GOLD: '<:rr_gold:1497395194289455114>',
+  WIN_33: EMOJIS.WIN_33,
+  RR_GOLD: EMOJIS.RR_GOLD,
 
-  WIN_36: '<:36_rose:1497395169224556686>',
-  RR_ROSE: '<:rr_rose:1497395178045050992>',
+  WIN_36: EMOJIS.WIN_36,
+  RR_ROSE: EMOJIS.RR_ROSE,
 
-  LOSS_15: '<:rr_minus_15:1493259005584343080>',
-  RR_RED: '<:rr_red:1493259016686538932>',
+  LOSS_15: EMOJIS.LOSS_15,
+  RR_RED: EMOJIS.RR_RED
 };
 
 function getPlayerRRDelta(member, isWinner) {
   if (!isWinner) return RR_VALUES.LOSS;
 
-  const isBooster = member?.roles?.cache?.has(BOOSTER_ROLE_ID);
+  const isBooster = Boolean(member?.premiumSince);
   if (isBooster) return RR_VALUES.WIN_BOOSTER;
 
   const hasServerTag = member?.roles?.cache?.has(SERVER_TAG_ROLE_ID);
@@ -1396,9 +1353,9 @@ function buildSimpleContainer(content, accentColor = EMBED_COLOR) {
 // ============================================================
 
 async function syncPersonalWatchAccess(member) {
-  const hasAccess =
+const hasAccess =
     member.roles.cache.has(ROLE_VERIFIE) &&
-    member.roles.cache.has('1577342641597714532');
+    member.roles.cache.has(SERVER.ROLE_SURVEILLANCE);
 
   const searches = await WatchSearch.find({
     guildId: member.guild.id,
@@ -1465,7 +1422,7 @@ function buildGuideContainer() {
     .setAccentColor(EMBED_COLOR)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `## <:Roles:1493046347337699499> GUIDE — VALORANT PP`
+        `## ${EMOJIS.ORGANIZER} GUIDE — VALORANT PP`
       )
     )
     .addSeparatorComponents(
@@ -1489,7 +1446,7 @@ function buildRulesContainer() {
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `# <:VALORANT_PP:1493046347337699499> RÈGLEMENT VALORANT PP\n` +
+        `# ${EMOJIS.VALORANT} RÈGLEMENT VALORANT PP\n` +
         `-# Fonctionnement des parties privées et du classement.`
       )
     )
@@ -1547,8 +1504,8 @@ function buildRulesContainer() {
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         `**Classements mensuels**\n` +
-        `-# <:TopLeaderboard:1465709888729776296> **Top Leaderboard** : Classement des joueurs selon les RR accumulés durant le mois.\n` +
-        `-# <:OG:1493378552941252788> **Top Clips** : Retrouvez les meilleurs clips de la communauté.\n` +
+        `-# ${EMOJIS.TOP1} **Top Leaderboard** : Classement des joueurs selon les RR accumulés durant le mois.\n` +
+        `-# ${EMOJIS.CLIP} **Top Clips** : Retrouvez les meilleurs clips de la communauté.\n` +
         `-# Les résultats sont publiés dans <#${VALORANT_ACTIVITIES_CHANNEL_ID}>.`
       )
     );
@@ -1560,7 +1517,7 @@ function buildPersonalizationPanel() {
 
   const sections = [
     {
-      emoji: '<:VALORANT_PP:1493046347337699499>',
+      emoji: EMOJIS.VALORANT,
       title: 'VALORANT',
       description:
         'Rejoins la communauté VALORANT, participe à des parties personnalisées en 5v5, affronte des joueurs de tous niveaux et progresse dans le classement mensuel.',
@@ -1568,7 +1525,7 @@ function buildPersonalizationPanel() {
         'Parties privées · Classement RR · Équilibrage automatique · Clips'
     },
     {
-      emoji: '<:cinema:1577386620817248379>',
+      emoji: EMOJIS.CINEMA,
       title: 'Septième Art',
       description:
         'Découvre de nouveaux films grâce à la roulette Letterboxd, partage tes découvertes, échange autour des œuvres visionnées et regarde des films avec les autres membres.',
@@ -1576,7 +1533,7 @@ function buildPersonalizationPanel() {
         'Cinéroulette · Watchlist · Discussions · Watchparties'
     },
     {
-      emoji: '<:bonplan:1577386635992236234>',
+      emoji: EMOJIS.BONS_PLANS,
       title: 'Bons plans',
       description:
         'Accède à une sélection d’offres promotionnelles, de primes de parrainage et de dispositifs d’aide publique pour découvrir de nouvelles opportunités et réaliser des économies.',
@@ -1584,7 +1541,7 @@ function buildPersonalizationPanel() {
         'Banques · Investissement · Cashback · Parrainages · Aides et droits'
     },
     {
-      emoji: '<:surveillance:1577386592115490948>',
+      emoji: EMOJIS.SURVEILLANCE,
       title: 'Surveillance',
       description:
         'Crée tes propres recherches automatisées sur les plateformes de seconde main et reçois les nouvelles annonces correspondant à tes critères dans tes salons privés.',
@@ -1595,7 +1552,7 @@ function buildPersonalizationPanel() {
 
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      '# <:personalization:1472204370081747046> PERSONNALISE TON EXPÉRIENCE\n' +
+`# ${EMOJIS.PERSONALIZATION} PERSONNALISE TON EXPÉRIENCE\n` +
 '-# Notre communauté rassemble plusieurs univers. ' +
 'Sélectionne ceux qui t’intéressent pour accéder ' +
 'aux salons et fonctionnalités qui te correspondent.'
@@ -1724,6 +1681,67 @@ function buildPPPersonalizationModal(rank) {
           .setRequired(true)
       )
     );
+}
+
+async function publishGuidePanel(guild) {
+  const channel = await guild.channels.fetch(
+    SERVER.GUIDE_CHANNEL_ID
+  );
+
+  if (!channel?.isTextBased()) {
+    throw new Error('Salon guide introuvable.');
+  }
+
+  const key = `guidePanel_${guild.id}`;
+  const saved = await getConfigValue(key, null);
+
+  let message = null;
+
+  if (saved?.messageId) {
+    try {
+      message = await channel.messages.fetch(
+        saved.messageId
+      );
+    } catch (error) {
+      if (error.code !== 10008) throw error;
+    }
+  }
+
+  const payload = {
+    components: [buildGuideContainer()],
+    files: [{
+      attachment: path.join(
+        __dirname,
+        'assets',
+        'images',
+        'onboarding.png'
+      ),
+      name: 'onboarding.png'
+    }]
+  };
+
+  if (message) {
+    if (message.author.id !== client.user.id) {
+      throw new Error('Message guide non détenu par Boombot.');
+    }
+
+    await message.edit({
+      ...payload,
+      attachments: []
+    });
+  } else {
+    message = await channel.send({
+      ...payload,
+      flags: MessageFlags.IsComponentsV2
+    });
+  }
+
+  await setConfigValue(key, {
+    channelId: channel.id,
+    messageId: message.id
+  });
+
+  console.log('✅ VALORANT — Guide synchronisé');
 }
 
 async function publishPersonalizationPanel(guild) {
@@ -1862,7 +1880,7 @@ addReferralOffer('revolut', {
   title: 'Revolut',
   category: 'banque',
   bonus: 'Jusqu’à 60 € reversés au filleul',
-  url: 'https://revolut.com/referral/?referral-code=lucaspz80!NOV1-26-AR-SAV-H2&geo-redirect',
+url: null,
   notice: 'Campagne du 10/11/2026 : échéance le 17/11/2026 à 20h59 UTC. Maximum 10 parrainages récompensés. Partage 50/50 proposé par le parrain, non versé directement par Revolut.',
   steps: [
     [
@@ -1947,9 +1965,9 @@ const REFERRAL_CATALOG = {
 // ============================================================
 
 const LETTERBOXD_CONFIG = {
-  panelChannelId: '1577272205988077588',
-  historyChannelId: '1577276381992321165',
-  emojiId: '1577272813331415111',
+  panelChannelId: SERVER.CINEMA_PANEL_CHANNEL_ID,
+historyChannelId: SERVER.CINEMA_HISTORY_CHANNEL_ID,
+  emojiId: EMOJIS.LETTERBOXD_ID,
 
   panelConfigKey: 'letterboxdPublicPanel',
 
@@ -2016,10 +2034,10 @@ async function testTmdbConnection() {
 }
 
 function buildLetterboxdMainPanel(guild) {
-  const emoji =
-    guild.emojis.cache
-      .get(LETTERBOXD_CONFIG.emojiId)
-      ?.toString() || '🎬';
+const emoji = findAvailableEmoji(
+  guild,
+  e => e.id === LETTERBOXD_CONFIG.emojiId
+)?.toString() || '🎬';
 
   return new ContainerBuilder()
     .setAccentColor(EMBED_COLOR)
@@ -2455,17 +2473,17 @@ async function buildLetterboxdProfilePanel(guild, userId) {
     userId
   }).lean();
 
-  const emoji =
-    guild.emojis.cache
-      .get(LETTERBOXD_CONFIG.emojiId)
-      ?.toString() || '🎬';
+const emoji = findAvailableEmoji(
+  guild,
+  e => e.id === LETTERBOXD_CONFIG.emojiId
+)?.toString() || '🎬';
 
   const container = new ContainerBuilder();
 
     container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
       profile
-        ? `# ${emoji} Compte associé : [${profile.username}](https://letterboxd.com/${profile.username}/) <a:status_active:1577264308415504465>`
+        ? `# ${emoji} Compte associé : [${profile.username}](https://letterboxd.com/${profile.username}/) ${EMOJIS.STATUS_ACTIVE}`
         : `# ${emoji} Mon profil Letterboxd`
     )
   );
@@ -2864,10 +2882,10 @@ async function buildLetterboxdHistoryPanel(
     .limit(pageSize)
     .lean();
 
-  const emoji =
-    guild.emojis.cache
-      .get(LETTERBOXD_CONFIG.emojiId)
-      ?.toString() || '🎬';
+const emoji = findAvailableEmoji(
+  guild,
+  e => e.id === LETTERBOXD_CONFIG.emojiId
+)?.toString() || '🎬';
 
   const container = new ContainerBuilder();
 
@@ -2967,10 +2985,10 @@ async function buildLetterboxdTestResult(
 
   const movie = await getLetterboxdMovieDetails(film);
 
-  const emoji =
-    guild.emojis.cache
-      .get(LETTERBOXD_CONFIG.emojiId)
-      ?.toString() || '🎬';
+const emoji = findAvailableEmoji(
+  guild,
+  e => e.id === LETTERBOXD_CONFIG.emojiId
+)?.toString() || '🎬';
 
   const image = (path, size = 'w500') =>
     `${LETTERBOXD_CONFIG.tmdbImageUrl}/${size}${path}`;
@@ -3426,8 +3444,10 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
   }
 });
 
-const WATCH_CATEGORY_ID = '1569389053852520658';
-const WATCH_PANEL_CHANNEL_ID = '1569389930713714858';
+const {
+  WATCH_CATEGORY_ID,
+  WATCH_PANEL_CHANNEL_ID
+} = SERVER;
 const WATCH_PANEL_CONFIG_KEY = 'watchPublicPanel';
 
 const WATCH_CONFIG = {
@@ -3583,15 +3603,25 @@ function watchSafeChannelName(value) {
     .replace(/^-|-$/g, '')
     .slice(0, 50);
 }
+function getAvailableEmojis(guild) {
+  return [
+    ...(guild.client.application?.emojis?.cache?.values() || []),
+    ...guild.emojis.cache.values()
+  ];
+}
 
+function findAvailableEmoji(guild, predicate) {
+  return getAvailableEmojis(guild).find(predicate);
+}
 
 function getWatchEmoji(guild, platform) {
   const config = WATCH_CONFIG.platforms[platform];
   if (!config) return '';
 
-  const emoji = guild.emojis.cache.find(
-    e => e.name?.toLowerCase() === config.emojiName
-  );
+const emoji = findAvailableEmoji(
+  guild,
+  e => e.name?.toLowerCase() === config.emojiName
+);
 
   return emoji?.toString() || '';
 }
@@ -3630,7 +3660,7 @@ function buildWatchMainPanel(guild, count = 0) {
     .setAccentColor(EMBED_COLOR)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        '# <:surveillance:1577386592115490948> SURVEILLANCE DES ANNONCES\n' +
+        `# ${EMOJIS.SURVEILLANCE} SURVEILLANCE DES ANNONCES\n` +
         '-# Crée et gère tes recherches sur Leboncoin, Vinted et eBay.'
       )
     )
@@ -3759,12 +3789,12 @@ async function buildWatchPersonalPanel(guild, userId) {
     const platform = WATCH_CONFIG.platforms[search.platform].name;
 
     const statusEmoji = search.paused
-  ? '<a:status_pause:1577264319924801617>'
-  : '<a:status_active:1577264308415504465>';
+  ? EMOJIS.STATUS_PAUSE
+  : EMOJIS.STATUS_ACTIVE;
 
 const mentionEmoji = search.mentions
-  ? '<a:notif_active:1577265086844895252>'
-  : '<:notif_disabled:1577265097171271720>';
+  ? EMOJIS.NOTIF_ACTIVE
+  : EMOJIS.NOTIF_DISABLED;
 
     const searchLink = search.searchUrl
       ? `[Ouvrir la recherche](${search.searchUrl})`
@@ -6130,7 +6160,7 @@ const info = [
   return container;
 }
 
-const BOOKMAKERS_CATEGORY_ID = '1570174202055626813';
+const REFERRALS_CATEGORY_ID = SERVER.REFERRALS_CATEGORY_ID;
 
 
 
@@ -6139,12 +6169,11 @@ const BOOKMAKER_OFFERS = {
 winamax: {
   title: 'Winamax',
   bonus: '20 €',
-  url: 'https://www.winamax.fr/parrain?code=JEGIYZ',
-  referralCode: 'JEGIYZ',
+url: null,  referralCode: null,
   officialUrl: 'https://www.winamax.fr/parrainage',
   notice: 'Offre réservée aux nouveaux joueurs majeurs. Le filleul dispose de 30 jours après son inscription pour valider son compte et effectuer un premier dépôt d’au moins 10 €. Maximum 5 filleuls par mois.',
   steps: [
-  ['Inscris-toi', 'Utilise le code JEGIYZ ou le lien personnel.'],
+  ['Inscris-toi', 'Utilise le code ou le lien de parrainage.'],
   ['Valide ton compte', 'Sous 30 jours après inscription.'],
   ['Dépose 10 € minimum', 'Sous 30 jours après inscription.'],
   ['Reçois ton bonus', '10 € en Freebets + 10 € de bonus, sous conditions.']
@@ -6156,13 +6185,12 @@ winamax: {
 betclic: {
   title: 'Betclic',
   bonus: '10 € en Freebets pour le filleul',
-  url: 'https://betclic.onelink.me/2887093520/6c3132b8?af_sub5=JEGZXNG1',
-  referralCode: 'JEGZXNG1',
+url: null,  referralCode: null,
   officialUrl: 'https://www.betclic.fr/scp-parrainage',
   notice: 'Parrain et filleul : 10 € chacun en Freebets. Le filleul doit effectuer un dépôt et valider son compte avec les justificatifs obligatoires. Crédits de jeu non retirables.',
   
 steps: [
-  ['Inscris-toi', 'Utilise le code JEGZXNG1 ou le lien personnel.'],
+  ['Inscris-toi', 'Utilise le code ou le lien de parrainage.'],
   ['Effectue un dépôt', 'Dépôt obligatoire, minimum non confirmé.'],
   ['Valide ton compte', 'Transmets les justificatifs demandés.'],
   ['Reçois 10 €', '10 € en Freebets pour le filleul et 10 € pour le parrain.']
@@ -6175,8 +6203,7 @@ steps: [
 unibet: {
   title: 'Unibet',
   bonus: "Jusqu'à 10 € en BonusBets pour le filleul",
-  url: 'https://www.unibet.fr/inscription/?campaign=271026&parrain=69BD0125CCEBC6A',
-  referralCode: null,
+url: null,  referralCode: null,
   officialUrl: 'https://www.unibet.fr/paris-sportifs/parrainage',
   notice: "Le parrain et le filleul peuvent recevoir chacun jusqu'à 10 € en BonusBets. Le montant dépend du dépôt du filleul et l'attribution intervient après validation de son compte.",
   
@@ -6194,13 +6221,12 @@ steps: [
 pmu: {
   title: 'PMU PLAY',
   bonus: '5 € en ticket bonus pour le filleul',
-  url: 'https://www.pmu.fr/turf/static/offre-parrainage/?codeParrainage=266757188',
-  referralCode: '266757188',
+url: null,  referralCode: null,
   officialUrl: 'https://www.pmu.fr/turf/static/offre-parrainage/',
   notice: 'Offre valable jusqu’au 31/12/2026 inclus. Parrain : 10 € par filleul confirmé, maximum 5 filleuls par mois. Filleul : 5 €. Tickets non retirables et non sécables. Offre non cumulable avec une autre offre de parrainage.',
   
 steps: [
-  ['Inscris-toi', 'Crée ton compte PMU PLAY avec le code 266757188.'],
+  ['Inscris-toi', 'Crée ton compte PMU PLAY avec le code de parrainage.'],
   ['Dépose 10 € minimum', "Le jour même de l'ouverture du compte."],
   ['Valide ton compte', 'Transmets les justificatifs obligatoires.'],
   ['Reçois 5 €', 'Ticket bonus attribué sous 10 jours ouvrés après confirmation du compte.']
@@ -6975,7 +7001,7 @@ Object.assign(REFERRAL_OFFERS['┃trade-republic'], {
 
 Object.assign(REFERRAL_OFFERS['┃finary'], {
   bonus: '1 mois de Finary Premium',
-  referralCode: 'MCK3YT',
+  referralCode: null,
   verifiedAt: '10/11/2026',
   draft: false,
   notice: 'Le filleul reçoit 1 mois de Finary Premium après inscription et synchronisation de 2 comptes. Le parrain bénéficie d’une prolongation de 1 mois de son abonnement, sous réserve d’éligibilité. Les abonnements souscrits via iOS ou Android ne sont pas éligibles aux mois gratuits.',
@@ -7028,7 +7054,7 @@ Object.assign(REFERRAL_OFFERS['┃coinbase'], {
 
 Object.assign(REFERRAL_OFFERS['┃swissborg'], {
   bonus: "Jusqu'à 50 € en BTC",
-  referralCode: 'lucasaO6L7RAV9',
+  referralCode: null,
   verifiedAt: '10/11/2026',
   draft: false,
   notice: "Le parrain et le filleul peuvent recevoir chacun jusqu'à 50 € en BTC après un échange éligible de 100 € minimum. Montant variable, non garanti. Une campagne supplémentaire de 20 € chacun est proposée jusqu'au 31/12/2026 après 250 € d'achats éligibles, uniquement si la cagnotte collective atteint 150 parrainages qualifiés. Les crypto-actifs présentent un risque de perte en capital.",
@@ -7081,17 +7107,17 @@ Object.assign(REFERRAL_OFFERS['┃igraal'], {
 
 Object.assign(REFERRAL_OFFERS['┃joko'], {
   bonus: '5 € offerts au filleul',
-  referralCode: 'lorwfa',
+  referralCode: null,
   verifiedAt: '11/11/2026',
   draft: false,
-  notice: "Le filleul reçoit 5 € après avoir cumulé 5 € de cashback éligible sur ses achats dans les 90 jours suivant son inscription. Les bonus ne comptent pas dans ce seuil. Le parrain reçoit 10 € et 10 % du cashback du filleul pendant un an. Le code LORWFA doit être saisi lors de l'inscription.",
+  notice: "Le code de parrainage doit être saisi lors de l'inscription.",
   steps: [
     [
       'Télécharge Joko avec notre lien',
       "Ouvre le lien d'invitation pour installer l'application Joko."
     ],
     [
-      'Inscris-toi avec le code LORWFA',
+      'Inscris-toi avec le code de parrainage',
       "Saisis le code de parrainage pendant l'inscription et vérifie ton adresse e-mail."
     ],
     [
@@ -7531,9 +7557,10 @@ function getReferralEmoji(guild, offer) {
     REFERRAL_EMOJI_ALIASES[slug] || slug
   );
 
-  const emoji = guild.emojis.cache.find(
-    e => normalizeReferralEmojiName(e.name) === expectedName
-  );
+const emoji = findAvailableEmoji(
+  guild,
+  e => normalizeReferralEmojiName(e.name) === expectedName
+);
 
   if (!emoji) {
     console.warn(
@@ -7879,10 +7906,10 @@ offer.displayStatus =
       continue;
     }
 
-    if (
-      baseOffer.category === 'bookmakers' &&
-      channel.parentId !== BOOKMAKERS_CATEGORY_ID
-    ) {
+if (
+  baseOffer.category === 'bookmakers' &&
+  channel.parentId !== REFERRALS_CATEGORY_ID
+) {
       console.warn(
         `Salon bookmaker hors catégorie : ${channelName}`
       );
@@ -7993,11 +8020,8 @@ function simpleEditReply(interaction, content, accentColor = EMBED_COLOR) {
   });
 }
 
-// 🖼️ Remplace ces URLs par tes propres bannières une fois prêtes
 const BANNERS = {
-  leaderboard: 'https://cdn.discordapp.com/attachments/1461761854563942400/1493355314307661936/960_x_540_px_25.png',
-  regles: 'https://cdn.discordapp.com/attachments/1461761854563942400/1493071194306383962/3.png',
-  onboarding: 'attachment://onboarding.png',
+  onboarding: 'attachment://onboarding.png'
 };
 
 
@@ -8035,7 +8059,7 @@ function buildLeaderboardContainer({
 
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          `## <:VIDE:1493046347337699499> LEADERBOARD\n` +
+          `## ${EMOJIS.ORGANIZER} LEADERBOARD\n` +
           `-# ᴄᴀʟᴄᴜʟ ᴇɴ ᴄᴏᴜʀꜱ…`
         )
       );
@@ -8095,13 +8119,13 @@ const lines = pagePlayers.map(([id, data], idx) => {
 
     const positionDisplay =
   globalIndex === 0
-    ? '<:TopLeaderboard:1465709888729776296>'
+? EMOJIS.TOP1
     : `#${globalIndex + 1}`;
 
   return (
   `### ${positionDisplay} <@${id}> ` +
   `${rankEmoji ? rankEmoji : ''} ` +
-  `**${data.rr || 0}**<:VIDE:1541125087384829962> ` +
+  `**${data.rr || 0}**${EMOJIS.TEAM} ` +
   `${bar}\u00A0\u00A0\u00A0\u00A0\u2063`
 );
 });
@@ -8113,10 +8137,10 @@ const lines = pagePlayers.map(([id, data], idx) => {
   new SectionBuilder()
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `## <:VIDE:1493046347337699499> LEADERBOARD ${getLeaderboardMonthLabel()}\n` +
+        `## ${EMOJIS.ORGANIZER} LEADERBOARD ${getLeaderboardMonthLabel()}\n` +
         `-# ᴅᴇʀɴɪᴇʀᴇ ᴍɪꜱᴇ ᴀ ᴊᴏᴜʀ : <t:${Math.floor(Date.now() / 1000)}:R>\n` +
         `-# ᴊᴏᴜᴇᴜʀꜱ ᴘᴀʀᴛɪᴄɪᴘᴀɴᴛꜱ : \`${playerCount}\`\n` +
-        `-# ᴄᴀꜱʜᴘʀɪᴢᴇ ᴅᴜ ᴍᴏɪꜱ : <:VIDE:1469100224289968242> ᴀ ᴅᴇꜰɪɴɪʀ`
+        `-# ᴄᴀꜱʜᴘʀɪᴢᴇ ᴅᴜ ᴍᴏɪꜱ : ${EMOJIS.GAME} ᴀ ᴅᴇꜰɪɴɪʀ`
 
       )
     )
@@ -8173,7 +8197,7 @@ if (ephemeralPagination && totalPages > 1) {
     new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId('leaderboard_page_1')
-        .setEmoji({ id: '1543638348248121538' })
+        .setEmoji({ id: EMOJIS.LEADERBOARD_PREVIOUS_ID })
         .setStyle(ButtonStyle.Secondary)
     )
   );
@@ -8185,13 +8209,13 @@ if (ephemeralPagination && totalPages > 1) {
 
     new ButtonBuilder()
       .setCustomId(`leaderboard_page_${page - 1}`)
-      .setEmoji({ id: '1543638363125588098' })
+      .setEmoji({ id: EMOJIS.LEADERBOARD_NEXT_ID })
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(page <= 0),
 
     new ButtonBuilder()
       .setCustomId(`leaderboard_page_${page + 1}`)
-      .setEmoji({ id: '1543638348248121538' })
+      .setEmoji({ id: EMOJIS.LEADERBOARD_PREVIOUS_ID })
       .setStyle(ButtonStyle.Secondary)
       .setDisabled(page >= totalPages - 1)
 
@@ -8242,7 +8266,7 @@ async function buildClipsLeaderboardContainer(guild) {
 
     const position =
       index === 0
-        ? '<:ClipDuMois:1548985872786137138>'
+? EMOJIS.CLIP_OF_MONTH
         : `#${index + 1}`;
 
     const likes =
@@ -8264,7 +8288,7 @@ async function buildClipsLeaderboardContainer(guild) {
 
     return (
   `### ${position} <@${clip.authorId}>  ` +
-  `<:VIDE:1493650946583040000> **${likes} like${likes > 1 ? 's' : ''}**  ` +
+  `${EMOJIS.LIKE} **${likes} like${likes > 1 ? 's' : ''}**  ` +
   `[${mediaLabel} ↗](${clipUrl})`
 );
   }
@@ -8273,10 +8297,10 @@ const headerSection =
   new SectionBuilder()
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `## <:VIDE:1493046347337699499> CLIPS DU MOIS ${smallMonthLabel}\n` +
+        `## ${EMOJIS.ORGANIZER} CLIPS DU MOIS ${smallMonthLabel}\n` +
         `-# ᴅᴇʀɴɪᴇʀᴇ ᴍɪꜱᴇ ᴀ ᴊᴏᴜʀ : <t:${Math.floor(Date.now() / 1000)}:R>\n` +
         `-# ᴊᴏᴜᴇᴜʀꜱ ᴘᴀʀᴛɪᴄɪᴘᴀɴᴛꜱ : \`${participantCount}\`\n` +
-        `-# ᴄᴀꜱʜᴘʀɪᴢᴇ ᴅᴜ ᴍᴏɪꜱ : <:VIDE:1469100224289968242> ᴀ ᴅᴇꜰɪɴɪʀ`
+        `-# ᴄᴀꜱʜᴘʀɪᴢᴇ ᴅᴜ ᴍᴏɪꜱ : ${EMOJIS.GAME} ᴀ ᴅᴇꜰɪɴɪʀ`
       )
     )
     .setThumbnailAccessory(
@@ -8567,7 +8591,7 @@ if (hasServerTag && !hasRole) {
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## <:tag:1497390943928586300> TAG DU SERVEUR ACTIVÉ\n` +
+            `## ${EMOJIS.SERVER_TAG} TAG DU SERVEUR ACTIVÉ\n` +
             `-# **${member.user.tag}** (<@${member.id}>)\n` +
             `-# Représente désormais notre communauté avec le **tag du serveur**`
           )
@@ -8600,7 +8624,7 @@ if (!hasServerTag && hasRole) {
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## <:tag:1543303374974357695> TAG DU SERVEUR RETIRÉ\n` +
+            `## ${EMOJIS.TAG_ALT} TAG DU SERVEUR RETIRÉ\n` +
             `-# **${member.user.tag}** (<@${member.id}>)\n` +
             `-# N'utilise plus le **tag du serveur**`
           )
@@ -8983,7 +9007,7 @@ if (
                 new TextDisplayBuilder().setContent(
                   `## ${BADGES.TOP1} VAINQUEUR DU MOIS\n` +
 `-# **${winnerUser?.tag || 'Utilisateur inconnu'}** (<@${winnerId}>)\n` +
-`-# Termine la saison à la **1re place** avec **${winnerData.rr || 0}<:Roles:1541125087384829962>**`
+`-# Termine la saison à la **1re place** avec **${winnerData.rr || 0}${EMOJIS.TEAM}**`
                 )
               )
 
@@ -9063,7 +9087,7 @@ if (clipWinner && !announcementStatus.clip) {
           .addTextDisplayComponents(
             new TextDisplayBuilder()
               .setContent(
-                `## <:ClipDuMois:1548985872786137138> ${mediaType} DU MOIS\n` +
+                `## ${EMOJIS.CLIP_OF_MONTH} ${mediaType} DU MOIS\n` +
                 `-# **${clipMember?.user.tag || 'Utilisateur inconnu'}** (<@${clipWinner.authorId}>)\n` +
                 `-# Termine le mois avec **${likes} like${likes > 1 ? 's' : ''}**`
               )
@@ -9394,22 +9418,56 @@ if (initialVanityUses !== null) {
     }
 
     let ticketCategory = await guild.channels
-  .fetch('1569390219063463986')
+  .fetch(SERVER.TICKET_CATEGORY_ID)
   .catch(() => null);
 
 if (!ticketCategory || ticketCategory.type !== ChannelType.GuildCategory) {
   throw new Error('Catégorie TICKETS EN COURS introuvable ou invalide.');
 }
 
-    const configFile = path.join(__dirname, 'data', 'config.json');
-    const config = fs.existsSync(configFile) ? JSON.parse(fs.readFileSync(configFile, 'utf8')) : {};
-    config.ticketCategoryId = ticketCategory.id;
-    config.staffRoleId = staffRole.id;
-    fs.writeFileSync(configFile, JSON.stringify(config, null, 2));
+
   } catch (error) {
     console.error(`${colors.red}❌ Erreur lors de la création automatique:${colors.reset}`, error);
   }
+
+  try {
+  await client.application.fetch();
+  await client.application.emojis.fetch();
+
+  console.log('✅ Emojis d’application chargés');
+} catch (error) {
+  console.error(
+    '❌ Chargement des emojis d’application :',
+    error.message
+  );
+}
+
 await syncReferralPanels(guild);
+
+// Publication automatique du guide VALORANT
+if (SERVER.GUIDE_CHANNEL_ID) {
+  try {
+    await publishGuidePanel(guild);
+  } catch (error) {
+    console.error(
+      '❌ Initialisation du guide VALORANT :',
+      error.message
+    );
+  }
+}
+
+// Initialisation du classement VALORANT
+if (SERVER.LEADERBOARD_CHANNEL_ID) {
+  try {
+    await initializeLeaderboard(guild);
+  } catch (error) {
+    console.error(
+      '❌ Initialisation du classement :',
+      error.message
+    );
+  }
+}
+
 await updateleaderboardEmbed();
 
 console.log(
@@ -9830,6 +9888,70 @@ await updateleaderboardEmbed();
   }
 }
 
+async function initializeLeaderboard(guild) {
+  const saved = await getConfigValue(
+    'leaderboardData',
+    {}
+  );
+
+  // Préserver le classement déjà configuré.
+  if (saved.messageId && saved.channelId) {
+    return;
+  }
+
+  const channel = await guild.channels.fetch(
+    SERVER.LEADERBOARD_CHANNEL_ID
+  );
+
+  if (!channel?.isTextBased()) {
+    throw new Error('Salon classement introuvable.');
+  }
+
+  const pointsData = await getAllPoints();
+
+  const sorted = sortLeaderboardPlayers(pointsData);
+
+  const playerCount = Object.values(pointsData)
+    .filter(data => (data.games || 0) > 0)
+    .length;
+
+  await fetchLeaderboardPageMembers(
+    guild,
+    sorted,
+    0
+  );
+
+  const container = buildLeaderboardContainer({
+    sorted,
+    guildMembersCache: guild.members.cache,
+    playerCount,
+    page: 0
+  });
+
+  const message = await channel.send({
+    components: [container],
+
+    files: [{
+      attachment: path.join(
+        __dirname,
+        'assets',
+        'images',
+        'leaderboard-icon.png'
+      ),
+      name: 'leaderboard-icon.png'
+    }],
+
+    flags: MessageFlags.IsComponentsV2
+  });
+
+  await setConfigValue('leaderboardData', {
+    messageId: message.id,
+    channelId: channel.id,
+    monthKey: getParisMonthKey()
+  });
+
+  console.log('✅ VALORANT — Classement initial créé');
+}
 
 async function updateleaderboardEmbed() {
   try {
@@ -9992,9 +10114,9 @@ function buildAnnounceContainer({
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## <:VIDE:1493046347337699499> <#${waitingVCId}> \`${code}\` ${mapName || ''}\n` +
+            `## ${EMOJIS.ORGANIZER} <#${waitingVCId}> \`${code}\` ${mapName || ''}\n` +
             `-# Partie organisée par **${organisateur}** — <@&${ROLE_NOTIF_PP}>\n` +
-            `-# \`${remaining}\` place${remaining > 1 ? 's' : ''} restante${remaining > 1 ? 's' : ''} — Trouve un last ici : <#734895135019761733>\n` +
+            `-# \`${remaining}\` place${remaining > 1 ? 's' : ''} restante${remaining > 1 ? 's' : ''}\n` +
             `-# \`${votes}/${needed}\` votes pour changer la map ${mapName}`
           )
         )
@@ -10086,10 +10208,10 @@ function buildResultContainer({
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## <:VIDE:1493046347337699499> RÉSULTATS ${toSmallCaps(winnerText)}\n` +
+            `## ${EMOJIS.ORGANIZER} RÉSULTATS ${toSmallCaps(winnerText)}\n` +
             `-# Partie validée par **${validatedBy}**\n` +
             `-# Victoire des **${winnerText}**\n` +
-            `-# Le calcul prend en compte les avantages <:tag:1497390943928586300> et <:boost:1492125876437913641> de serveur`
+            `-# Le calcul prend en compte les avantages ${EMOJIS.SERVER_TAG} et ${EMOJIS.BOOSTER} de serveur`
           )
         )
         .setThumbnailAccessory(
@@ -10118,7 +10240,7 @@ function buildResultContainer({
         .setLabel('Voir le classement')
         .setStyle(ButtonStyle.Link)
         .setURL(
-          `https://discord.com/channels/${guild.id}/1468789000419409950`
+          `https://discord.com/channels/${guild.id}/${SERVER.LEADERBOARD_CHANNEL_ID}`
         ),
 
       new ButtonBuilder()
@@ -10163,15 +10285,15 @@ const moduleCustomId = interaction.customId || '';
 let requiredInterestRole = null;
 
 if (moduleCustomId.startsWith('letterboxd_')) {
-  requiredInterestRole = '1577342626917781534';
+  requiredInterestRole = SERVER.ROLE_CINEMA;
 }
 
 if (moduleCustomId.startsWith('watch_')) {
-  requiredInterestRole = '1577342641597714532';
+  requiredInterestRole = SERVER.ROLE_SURVEILLANCE;
 }
 
 if (moduleCustomId.startsWith('open_referral_ticket_')) {
-  requiredInterestRole = '1577342639097909300';
+  requiredInterestRole = SERVER.ROLE_BONS_PLANS;
 }
 
 if (requiredInterestRole) {
@@ -12316,9 +12438,10 @@ if (
                 .setLabel(platform.name)
                 .setStyle(ButtonStyle.Secondary);
 
-              const emoji = interaction.guild.emojis.cache.find(
-                e => e.name?.toLowerCase() === platform.emojiName
-              );
+     const emoji = findAvailableEmoji(
+  interaction.guild,
+  e => e.name?.toLowerCase() === platform.emojiName
+);
 
               if (emoji) button.setEmoji(emoji.id);
               return button;
@@ -12934,8 +13057,8 @@ if (action === 'resume') {
 
 
 
-    const MOD_ROLE_ID = '1461348856100028439';
-    const VERIFIED_ROLE_ID = '1461354176931041312';
+  const MOD_ROLE_ID = ORGANIZER_ROLE_ID;
+const VERIFIED_ROLE_ID = ROLE_VERIFIE;
 
     const isMod = interaction.member?.roles?.cache?.has(MOD_ROLE_ID);
     const isVerified = interaction.member?.roles?.cache?.has(VERIFIED_ROLE_ID);
@@ -13581,7 +13704,7 @@ if (interaction.customId === 'apply_organizer') {
 
   .addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      `## <:EMOJI_ORGA:1493046347337699499> DEVENIR ORGANISATEUR — VALORANT PP\n` +
+      `## ${EMOJIS.ORGANIZER} DEVENIR ORGANISATEUR — VALORANT PP\n` +
       `-# Crée, lance et encadre les parties personnalisées du serveur`
     )
   )
@@ -13593,10 +13716,9 @@ if (interaction.customId === 'apply_organizer') {
 
   .addTextDisplayComponents(
   new TextDisplayBuilder().setContent(
-    `## <:EMOJI_ROLE:1493378253446975619> TON RÔLE\n` +
+    `## ${EMOJIS.WARNING} TON RÔLE\n` +
     `-# Créer des PP lorsque des joueurs sont disponibles\n` +
-    `-# Envoyer un message dans <#734895135019761733> pour trouver des joueurs\n` +
-    `-# Lancer l'équilibrage intelligent <@1461409614108168425>\n` +
+    `-# Lancer l'équilibrage intelligent <@${client.user.id}>\n` +
     `-# Vérifier les réglages de la partie (Map, Win by two, Replay activé) ainsi que les équipes\n` +
     `-# Lancer la partie\n` +
     `-# Enfin, sélectionner l'équipe gagnante à la fin de la partie, pour l'attribution des points`
@@ -13610,8 +13732,8 @@ if (interaction.customId === 'apply_organizer') {
 
   .addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      `## <:EMOJI_PP:1466470377327825028> CRÉER UNE PARTIE\n` +
-      `-# Dans le salon <#1461346832591360173>, utilise \`/pp\`, renseigne le code de groupe et <@1461409614108168425> s'occupe du reste`
+      `## ${EMOJIS.PP} CRÉER UNE PARTIE\n` +
+      `-# Dans le salon <#${VALORANT_ACTIVITIES_CHANNEL_ID}>, utilise \`/pp\`, renseigne le code de groupe et <@${client.user.id}> s'occupe du reste`
     )
   )
 
@@ -13622,7 +13744,7 @@ if (interaction.customId === 'apply_organizer') {
 
   .addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      `## <:EMOJI_CHECK:1493378334326001816> PROFIL RECHERCHÉ\n` +
+      `## ${EMOJIS.CHECK} PROFIL RECHERCHÉ\n` +
       `-# Être **actif, fiable et disponible**\n` +
       `-# Être à l'aise pour encadrer une PP\n` +
       `-# Chaque candidature sera examinée par l'équipe`
@@ -13838,7 +13960,7 @@ if (
     );
 
     const category = await guild.channels
-      .fetch('1569390219063463986')
+      .fetch(SERVER.TICKET_CATEGORY_ID)
       .catch(() => null);
 
     if (
@@ -14038,18 +14160,9 @@ if (!isBotOwner && !isAdministrator) {
   }
 
   
-  const configFile = path.join(__dirname, 'data', 'config.json');
+const moderationCategoryId = SERVER.TICKET_CATEGORY_ID;
 
-  let moderationCategoryId = null;
-
-  if (fs.existsSync(configFile)) {
-    const config = JSON.parse(
-      fs.readFileSync(configFile, 'utf8')
-    );
-    moderationCategoryId = config.ticketCategoryId;
-  }
-
-  const referralCategoryId = '1569390219063463986';
+  const referralCategoryId = SERVER.TICKET_CATEGORY_ID;
 
   const isReferralTicket =
     ch.parentId === referralCategoryId &&
@@ -14983,7 +15096,7 @@ const pool = maps.filter(m => m.name !== currentName);
         }
 
         case 'cancel_registration': {
-          const WAITING_ROOM_ID = '1474562499897594071';
+          const WAITING_ROOM_ID = SERVER.WAITING_ROOM_ID;
           const lobbyVC = interaction.guild.channels.cache.get(WAITING_ROOM_ID);
 
           if (!lobbyVC) {
@@ -15211,18 +15324,41 @@ if (TEST_MODE && game.players.length < 1) {
     defenders: best.defenders
   };
 }
+const RANK_VALUES_BY_ID = {
+  [RANK_ROLES.Radiant]: 70,
 
-          const RANK_VALUES_BY_ID = {
-            '1114187578866933790': 70, '1114182691550658650': 61, '1461352160850870427': 55,
-            '1461352201267188046': 46, '1114186784574812332': 44, '1461352272075292844': 36,
-            '1461352294237868222': 32, '1114187919662522429': 30, '1461352361355378688': 29,
-            '1461352408788762738': 28, '1113191909876318268': 27, '1461352440132800768': 25,
-            '1461352460227580111': 23, '1113191866888884274': 22, '1461352488623014026': 21,
-            '1461352505257754888': 20, '1113191838657020074': 19, '1461352528250933369': 18,
-            '1461352567647768729': 18, '1113191790967799889': 17, '1461352629182529740': 17,
-            '1461352645309759508': 16, '1461352661684064309': 14, '1461352687777091666': 12,
-            '1461352715631460516': 10
-          };
+  [RANK_ROLES.Immortal3]: 61,
+  [RANK_ROLES.Immortal2]: 55,
+  [RANK_ROLES.Immortal1]: 46,
+
+  [RANK_ROLES.Ascendant3]: 44,
+  [RANK_ROLES.Ascendant2]: 36,
+  [RANK_ROLES.Ascendant1]: 32,
+
+  [RANK_ROLES.Diamond3]: 30,
+  [RANK_ROLES.Diamond2]: 29,
+  [RANK_ROLES.Diamond1]: 28,
+
+  [RANK_ROLES.Platinum3]: 27,
+  [RANK_ROLES.Platinum2]: 25,
+  [RANK_ROLES.Platinum1]: 23,
+
+  [RANK_ROLES.Gold3]: 22,
+  [RANK_ROLES.Gold2]: 21,
+  [RANK_ROLES.Gold1]: 20,
+
+  [RANK_ROLES.Silver3]: 19,
+  [RANK_ROLES.Silver2]: 18,
+  [RANK_ROLES.Silver1]: 18,
+
+  [RANK_ROLES.Bronze3]: 17,
+  [RANK_ROLES.Bronze2]: 17,
+  [RANK_ROLES.Bronze1]: 16,
+
+  [RANK_ROLES.Iron3]: 14,
+  [RANK_ROLES.Iron2]: 12,
+  [RANK_ROLES.Iron1]: 10
+};
 
           const sortedPlayers = game.players.map(userId => {
             const member = interaction.guild.members.cache.get(userId);
@@ -15422,7 +15558,7 @@ if (TEST_MODE && game.players.length < 1) {
   .sort((a, b) => RANK_ORDER[a.name] - RANK_ORDER[b.name])
   .first();
               const rankValue = rankRole ? RANK_ORDER[rankRole.name] : 999;
-              const rankEmoji = rankRole ? rankEmojis[rankRole.name] : '<:Unranked:1465744234182086789>';
+              const rankEmoji = rankRole ? rankEmojis[rankRole.name] : rankEmojis.Unranked;
               data.push({ id: player.id, rankValue, rankEmoji });
             }
             data.sort((a, b) => a.rankValue - b.rankValue);
@@ -15451,7 +15587,7 @@ const buttons = new ActionRowBuilder().addComponents(
   new ButtonBuilder()
   .setCustomId('attack_win')
   .setLabel('Attaquants')
-  .setEmoji({ id: '1544390412246974605' })
+  .setEmoji({ id: EMOJIS.GAME_BUTTON_1_ID })
   .setStyle(ButtonStyle.Secondary),
   
   new ButtonBuilder()
@@ -15462,7 +15598,7 @@ const buttons = new ActionRowBuilder().addComponents(
 new ButtonBuilder()
   .setCustomId('defense_win')
   .setLabel('Défenseurs')
-  .setEmoji({ id: '1544390421113995274' })
+  .setEmoji({ id: EMOJIS.GAME_BUTTON_2_ID })
   .setStyle(ButtonStyle.Secondary),
 
   new ButtonBuilder()
@@ -15547,7 +15683,7 @@ if (
           gameLocks[game.id] = true;
 
           try {
-            const WAITING_ROOM_ID = '1474562499897594071';
+            const WAITING_ROOM_ID = SERVER.WAITING_ROOM_ID;
             const waitingVC = interaction.guild.channels.cache.get(WAITING_ROOM_ID);
 
             if (!waitingVC) {
@@ -15954,7 +16090,7 @@ if (
     new SectionBuilder()
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          `## <:VIDE:1493046347337699499> GESTION DE ${targetUser.username.toUpperCase()}\n` +
+          `## ${EMOJIS.ORGANIZER} GESTION DE ${targetUser.username.toUpperCase()}\n` +
           `-# ʀʀ ᴀᴄᴛᴜᴇʟ : **${userStats.rr} RR**\n` +
           `-# ᴘᴀʀᴛɪᴇꜱ ᴊᴏᴜᴇᴇꜱ : **${userStats.games}**\n` +
           `-# ᴠɪᴄᴛᴏɪʀᴇꜱ : **${userStats.wins}**\n` +
@@ -16077,16 +16213,7 @@ if (
 
       const finalReason = safeReason || 'demande';
 
-      const configFile = path.join(__dirname, 'data', 'config.json');
-      if (!fs.existsSync(configFile)) {
-  return simpleEditReply(
-    interaction,
-    '❌ Configuration manquante. Redémarre le bot pour créer la catégorie ᴍᴏᴅᴇʀᴀᴛɪᴏɴ.'
-  );
-}
-
-      const config = JSON.parse(fs.readFileSync(configFile, 'utf8'));
-      const ticketCategoryId = config.ticketCategoryId;
+      const ticketCategoryId = SERVER.TICKET_CATEGORY_ID;
 
       const existingTicket = guild.channels.cache.find(ch =>
   ch.parentId === ticketCategoryId &&
@@ -16152,7 +16279,7 @@ const ticketContainer = new ContainerBuilder()
     new SectionBuilder()
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          `## <:VIDE:1493046347337699499> NOUVELLE DEMANDE\n` +
+          `## ${EMOJIS.ORGANIZER} NOUVELLE DEMANDE\n` +
           `-# Ticket ouvert par **${member.displayName}**\n` +
           `-# Motif : **${reason || 'Demande'}**\n` +
           `-# Décris-nous ta demande plus en détail afin que l'équipe puisse t'aider`
@@ -16441,8 +16568,11 @@ scheduleRegistrationUpdate(guild, affectedGame);
     leftChannel &&
     leftChannel.type === 2 &&
     leftChannel.parentId === TEMP_VOCAL_CATEGORY_ID &&
-    leftChannel.members.size === 0 &&
-    !EXEMPT_VC_IDS.includes(leftChannel.id)
+leftChannel.members.size === 0 &&
+leftChannel.id !== SERVER.AFK_CHANNEL_ID &&
+leftChannel.id !== SERVER.WAITING_ROOM_ID &&
+leftChannel.id !== AUTO_CREATE_VC_ID &&
+!EXEMPT_VC_IDS.includes(leftChannel.id)
   ) {
     try {
       await leftChannel.delete().catch(() => {});
@@ -16632,7 +16762,7 @@ const avatar = await getPermanentAvatar(member.user)
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-           `## <:join:1466957289813442721> NOUVEAU MEMBRE\n` +
+           `## ${EMOJIS.JOIN} NOUVEAU MEMBRE\n` +
 `-# **${member.user.tag}** (<@${member.id}>)\n` +
 `-# Compte Discord créé il y a **${accountAge}**\n` +
 inviterText
@@ -16709,7 +16839,7 @@ if (accountAgeDays < MIN_ACCOUNT_AGE_DAYS) {
         new SectionBuilder()
           .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(
-`## <:warning:1493378253446975619> COMPTE RESTREINT\n` +
+`## ${EMOJIS.WARNING} COMPTE RESTREINT\n` +
               `-# **${member.user.tag}** (<@${member.id}>)\n` +
               `-# Compte créé il y a seulement **${accountAgeText}**`
             )
@@ -16921,7 +17051,7 @@ client.on('guildMemberRemove', async member => {
         new SectionBuilder()
           .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(
-`## <:warning:1493378253446975619> DÉPART DU SERVEUR\n` +
+`## ${EMOJIS.WARNING} DÉPART DU SERVEUR\n` +
 `-# **${member.user.tag}** (<@${member.id}>)\n` +
 `-# A quitté le serveur après **${serverDuration}**`
             )
@@ -17071,8 +17201,8 @@ await sendValorantActivityMessage(newMember.guild, {
 }
 
 
-    const wasBooster = oldMember.roles.cache.has(BOOSTER_ROLE_ID);
-    const isBooster = newMember.roles.cache.has(BOOSTER_ROLE_ID);
+    const wasBooster = Boolean(oldMember.premiumSince);
+const isBooster = Boolean(newMember.premiumSince);
 
 if (!wasBooster && isBooster) {
 
@@ -17086,7 +17216,7 @@ if (!wasBooster && isBooster) {
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## <:Bonus20:1492125876437913641> NOUVEAU BOOST\n` +
+            `## ${EMOJIS.BOOSTER} NOUVEAU BOOST\n` +
             `-# **${newMember.user.tag}** (<@${newMember.id}>)\n` +
             `-# Soutient désormais notre communauté en **boostant le serveur**`
           )
@@ -17117,7 +17247,7 @@ if (wasBooster && !isBooster) {
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## <:Bonus20:1543305540594045068> BOOST EXPIRÉ\n` +
+            `## ${EMOJIS.BOOSTER_ALT} BOOST EXPIRÉ\n` +
             `-# **${newMember.user.tag}** (<@${newMember.id}>)\n` +
             `-# Son **boost du serveur** a expiré`
           )
@@ -17206,7 +17336,7 @@ const timeoutContainer = new ContainerBuilder()
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
 
-`## <:warning:1493378253446975619> EXCLUSION TEMPORAIRE\n` +
+`## ${EMOJIS.WARNING} EXCLUSION TEMPORAIRE\n` +
           `-# **${newMember.user.tag}** (<@${newMember.id}>)\n` +
 `-# L'exclusion prendra fin <t:${endUnix}:R>\n` +
 `-# ${moderatorText}${reason ? ` pour **${reason}**` : ' sans raison précisée'}`
@@ -17294,7 +17424,7 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
           new SectionBuilder()
             .addTextDisplayComponents(
               new TextDisplayBuilder().setContent(
-                `## <:Roles:1544460218669465833> MEMBRE RENDU MUET\n` +
+                `## ${EMOJIS.SYSTEM_ROLE_1} MEMBRE RENDU MUET\n` +
 `-# **${member.user.tag}** (<@${member.id}>)\n` +
 `-# A été rendu muet sur le serveur\n` +
 `-# Appliqué par ${moderatorText}`
@@ -17337,7 +17467,7 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
           new SectionBuilder()
             .addTextDisplayComponents(
               new TextDisplayBuilder().setContent(
-                `## <:Roles:1544460226693177435> MEMBRE DÉMUTÉ\n` +
+                `## ${EMOJIS.SYSTEM_ROLE_2} MEMBRE DÉMUTÉ\n` +
 `-# **${member.user.tag}** (<@${member.id}>)\n` +
 `-# Le mute serveur a été retiré\n` +
 `-# Retiré par ${moderatorText}`
@@ -17380,7 +17510,7 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
           new SectionBuilder()
             .addTextDisplayComponents(
               new TextDisplayBuilder().setContent(
-                `## <:Roles:1544460207701364856> MEMBRE MIS EN SOURDINE\n` +
+                `## ${EMOJIS.SYSTEM_ROLE_3} MEMBRE MIS EN SOURDINE\n` +
 `-# **${member.user.tag}** (<@${member.id}>)\n` +
 `-# A été mis en sourdine sur le serveur\n` +
 `-# Appliquée par ${moderatorText}`
@@ -17423,7 +17553,7 @@ client.on('voiceStateUpdate', async (oldState, newState) => {
           new SectionBuilder()
             .addTextDisplayComponents(
               new TextDisplayBuilder().setContent(
-                `## <:Roles:1544460236327354498> SOURDINE RETIRÉE\n` +
+                `## ${EMOJIS.SYSTEM_ROLE_4} SOURDINE RETIRÉE\n` +
 `-# **${member.user.tag}** (<@${member.id}>)\n` +
 `-# La sourdine serveur a été retirée\n` +
 `-# Retirée par ${moderatorText}`
@@ -17512,7 +17642,7 @@ const banContainer = new ContainerBuilder()
     new SectionBuilder()
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-`## <:warning:1493378253446975619> BANNISSEMENT\n` +
+`## ${EMOJIS.WARNING} BANNISSEMENT\n` +
 `-# **${user.tag}** (<@${user.id}>)\n` +
 `-# A été définitivement exclu du serveur\n` +
 `-# ${moderatorText}${reason ? ` pour **${reason}**` : ' sans raison précisée'}`
@@ -17538,7 +17668,7 @@ await sendActivityMessage(guild, {
 
 
 
-const JOUER_CHANNEL_ID = '1461346832591360173';
+const JOUER_CHANNEL_ID = VALORANT_ACTIVITIES_CHANNEL_ID;
 
 client.on('messageCreate', async (message) => {
   try {

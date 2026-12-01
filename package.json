@@ -2,8 +2,9 @@
   "name": "discord-report-bot",
   "version": "1.0.0",
   "description": "",
-  "main": "index.js",
+  "main": "bootstrap.js",
   "scripts": {
+    "start": "node bootstrap.js",
     "test": "echo \"Error: no test specified\" && exit 1",
     "postinstall": "node -e \"require('esbuild').buildSync({entryPoints:['node_modules/leboncoin-api-search/index.ts'],bundle:true,platform:'node',format:'cjs',outfile:'leboncoin-api-search.cjs'})\""
   },

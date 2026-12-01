@@ -1,8 +1,38 @@
-node_modules
+# Dépendances
+node_modules/
+
+# Variables confidentielles
 .env
-.git
-games.json
-invites.json
-moderation.json
-top15.json
-points.json
+.env.*
+!.env.example
+
+# Configuration locale
+config/server.local.js
+data/
+riotData.json
+
+# Scripts locaux
+scripts/
+
+# Sauvegardes
+backups/
+archives/
+CODE SOURCE AVANT LE CLEANING/
+
+# Logs
+logs/
+*.log
+
+# Fichiers temporaires
+tmp/
+temp/
+*.tmp
+
+# Système
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Éditeurs
+.vscode/
+.idea/
