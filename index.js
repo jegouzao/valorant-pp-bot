@@ -1638,7 +1638,7 @@ const LETTERBOXD_CONFIG = {
   cacheDurationMs: 6 * 60 * 60 * 1000,
   requestTimeoutMs: 15000,
 
-  castLimit: 4
+  castLimit: 3
 };
 
 async function tmdbRequest(endpoint, params = {}) {
@@ -2087,14 +2087,28 @@ async function buildLetterboxdTestResult(
     ? `${movie.vote_average.toFixed(1)}/10`
     : 'Non disponible';
 
-  const money = value =>
-    value > 0
-      ? new Intl.NumberFormat('fr-FR', {
-          style: 'currency',
-          currency: 'USD',
-          maximumFractionDigits: 0
-        }).format(value)
-      : 'Non renseigné';
+  const money = value => {
+  if (!value || value <= 0) return null;
+
+  const format = number =>
+    number.toLocaleString('fr-FR', {
+      maximumFractionDigits: 1
+    });
+
+  if (value >= 1000000000) {
+    return `${format(value / 1000000000)} Md$`;
+  }
+
+  if (value >= 1000000) {
+    return `${format(value / 1000000)} M$`;
+  }
+
+  if (value >= 1000) {
+    return `${format(value / 1000)} k$`;
+  }
+
+  return `${format(value)} $`;
+};
 
   const container = new ContainerBuilder()
     .setAccentColor(EMBED_COLOR);
@@ -2117,14 +2131,23 @@ async function buildLetterboxdTestResult(
 
   container.addSeparatorComponents(separator());
 
-  const information =
-    `**Réalisateur :** ${directors}\n` +
-    `**Note TMDB :** ${rating}\n` +
-    `**Durée :** ${duration}\n` +
-    `**Genres :** ${genres}\n` +
-    `**Pays :** ${countries}\n` +
-    `**Budget :** ${money(movie.budget)}\n` +
-    `**Box-office :** ${money(movie.revenue)}`;
+  const financialInfo = [
+  money(movie.budget)
+    ? `Budget : ${money(movie.budget)}`
+    : null,
+
+  money(movie.revenue)
+    ? `Box-office : ${money(movie.revenue)}`
+    : null
+].filter(Boolean).join(' · ');
+
+const information = [
+  `**${directors}**`,
+  `★ **${rating}** — TMDB`,
+  `${duration} · ${countries}`,
+  genres,
+  financialInfo ? `-# ${financialInfo}` : null
+].filter(Boolean).join('\n');
 
   if (movie.poster_path) {
     container.addSectionComponents(
@@ -2150,79 +2173,114 @@ async function buildLetterboxdTestResult(
       .slice(0, 2500)
   );
 
-  // DISTRIBUTION
+// DISTRIBUTION
 
-  const cast = (movie.credits?.cast || [])
-    .slice(0, LETTERBOXD_CONFIG.castLimit);
+const cast = (movie.credits?.cast || [])
+  .slice(0, LETTERBOXD_CONFIG.castLimit);
 
-  if (cast.length) {
-    container.addSeparatorComponents(separator());
-
-    addText('## Distribution principale');
-
-    for (const actor of cast) {
-      const actorText =
-        `**${actor.name}**\n` +
-        `-# ${actor.character || 'Rôle non renseigné'}`;
-
-      if (actor.profile_path) {
-        container.addSectionComponents(
-          new SectionBuilder()
-            .addTextDisplayComponents(
-              new TextDisplayBuilder()
-                .setContent(actorText)
-            )
-            .setThumbnailAccessory(
-              new ThumbnailBuilder()
-                .setURL(image(actor.profile_path, 'w185'))
-            )
-        );
-      } else {
-        addText(actorText);
-      }
-    }
-  }
-
-  // PLATEFORMES DE VISIONNAGE
-
+if (cast.length) {
   container.addSeparatorComponents(separator());
 
   addText(
-    '## Où regarder ce film ?\n' +
-    '-# Disponibilités en France'
+    '## Distribution\n' +
+    cast.map(actor =>
+      `**${actor.name}**` +
+      (actor.character ? ` — ${actor.character}` : '')
+    ).join('\n')
   );
 
-  const providers =
-    movie['watch/providers']?.results?.[
-      LETTERBOXD_CONFIG.region
-    ];
+  const portraits = cast
+    .filter(actor => actor.profile_path)
+    .map(actor =>
+      new MediaGalleryItemBuilder()
+        .setURL(image(actor.profile_path, 'w185'))
+        .setDescription(
+          `${actor.name} — ${actor.character || ''}`
+        )
+    );
 
-  const providerGroups = [
-    ['Inclus dans un abonnement', providers?.flatrate],
-    ['Location', providers?.rent],
-    ['Achat', providers?.buy],
-    ['Gratuit', providers?.free],
-    ['Gratuit avec publicité', providers?.ads]
+  if (portraits.length) {
+    container.addMediaGalleryComponents(
+      new MediaGalleryBuilder()
+        .addItems(...portraits)
+    );
+  }
+}
+
+
+// PLATEFORMES DE VISIONNAGE
+
+container.addSeparatorComponents(separator());
+
+addText(
+  '## Où regarder ?\n' +
+  '-# Disponibilités en France'
+);
+
+const providers =
+  movie['watch/providers']?.results?.[
+    LETTERBOXD_CONFIG.region
   ];
 
-  let hasProviders = false;
+const uniqueProviders = platforms =>
+  [...new Map(
+    platforms.map(p => [p.provider_id, p])
+  ).values()];
 
-  for (const [label, platforms] of providerGroups) {
-    if (!platforms?.length) continue;
+const subscription = uniqueProviders(
+  providers?.flatrate || []
+);
 
-    hasProviders = true;
+const free = uniqueProviders([
+  ...(providers?.free || []),
+  ...(providers?.ads || [])
+]);
 
-    addText(
-      `**${label}**\n` +
-      platforms.map(p => p.provider_name).join(' · ')
-    );
-  }
+const paid = uniqueProviders([
+  ...(providers?.rent || []),
+  ...(providers?.buy || [])
+]);
 
-  if (!hasProviders) {
-    addText(
-      '-# Aucune disponibilité renseignée actuellement.'
-    );
-  }
+const formatProviders = platforms => {
+  const names = platforms
+    .slice(0, 5)
+    .map(p => p.provider_name)
+    .join(' · ');
+
+  const remaining = platforms.length - 5;
+
+  return names +
+    (remaining > 0 ? ` · +${remaining}` : '');
+};
+
+const providerLines = [];
+
+if (subscription.length) {
+  providerLines.push(
+    '**Abonnement**\n' +
+    formatProviders(subscription)
+  );
+}
+
+if (free.length) {
+  providerLines.push(
+    '**Gratuit**\n' +
+    formatProviders(free)
+  );
+}
+
+if (paid.length) {
+  providerLines.push(
+    '**Location / Achat**\n' +
+    formatProviders(paid)
+  );
+}
+
+addText(
+  providerLines.length
+    ? providerLines.join('\n')
+    : '-# Aucune disponibilité renseignée.'
+);
 
   // BANDE-ANNONCE
 
@@ -2238,20 +2296,7 @@ async function buildLetterboxdTestResult(
     trailers.find(v => v.official) ||
     trailers[0];
 
-  if (trailer) {
-    container.addSeparatorComponents(separator());
 
-    addText('## Bande-annonce');
-
-    container.addMediaGalleryComponents(
-      new MediaGalleryBuilder().addItems(
-        new MediaGalleryItemBuilder()
-          .setURL(
-            `https://i.ytimg.com/vi/${trailer.key}/hqdefault.jpg`
-          )
-      )
-    );
-  }
 
   // BOUTONS
 
