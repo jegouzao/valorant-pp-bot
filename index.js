@@ -1615,12 +1615,226 @@ const REFERRAL_CATALOG = {
 // SURVEILLANCE DES ANNONCES — CONFIGURATION ET MONGODB
 // ============================================================
 
+// ============================================================
+// LETTERBOXD — CONFIGURATION
+// ============================================================
+
+const LETTERBOXD_CONFIG = {
+  panelChannelId: '1577272205988077588',
+  historyChannelId: '1577276381992321165',
+  emojiId: '1577272813331415111',
+
+  panelConfigKey: 'letterboxdPublicPanel',
+
+  top500Url:
+    'https://letterboxd.com/official/list/letterboxds-top-500-films/',
+
+  tmdbApiUrl: 'https://api.themoviedb.org/3',
+  tmdbImageUrl: 'https://image.tmdb.org/t/p',
+
+  language: 'fr-FR',
+  region: 'FR',
+
+  cacheDurationMs: 6 * 60 * 60 * 1000,
+  requestTimeoutMs: 15000,
+
+  castLimit: 4
+};
+
+async function tmdbRequest(endpoint, params = {}) {
+  const token = process.env.TMDB_ACCESS_TOKEN;
+
+  if (!token) {
+    throw new Error('TMDB_ACCESS_TOKEN manquant.');
+  }
+
+  const url = new URL(
+    `${LETTERBOXD_CONFIG.tmdbApiUrl}${endpoint}`
+  );
+
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null) {
+      url.searchParams.set(key, String(value));
+    }
+  }
+
+  const response = await fetch(url, {
+    headers: {
+      Authorization: `Bearer ${token}`,
+      Accept: 'application/json'
+    },
+    signal: AbortSignal.timeout(
+      LETTERBOXD_CONFIG.requestTimeoutMs
+    )
+  });
+
+  if (!response.ok) {
+    throw new Error(`TMDB — HTTP ${response.status}`);
+  }
+
+  return response.json();
+}
+
+async function testTmdbConnection() {
+  try {
+    await tmdbRequest('/configuration');
+
+    console.log('✅ Letterboxd — API TMDB connectée');
+  } catch (error) {
+    console.error(
+      '❌ Letterboxd — Connexion TMDB impossible :',
+      error.message
+    );
+  }
+}
+
+function buildLetterboxdMainPanel(guild) {
+  const emoji =
+    guild.emojis.cache
+      .get(LETTERBOXD_CONFIG.emojiId)
+      ?.toString() || '🎬';
+
+  return new ContainerBuilder()
+    .setAccentColor(EMBED_COLOR)
+
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `# ${emoji} Roulette Letterboxd\n` +
+        '-# Laisse le hasard choisir ton prochain film et découvre de nouvelles œuvres cinématographiques.'
+      )
+    )
+
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '## Les 500 meilleurs films\n' +
+        'Découvre aléatoirement un film parmi les 500 œuvres les mieux notées par la communauté Letterboxd.'
+      )
+    )
+
+    .addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('letterboxd_top500')
+          .setLabel('Tirer un film du Top 500')
+          .setStyle(ButtonStyle.Secondary)
+      )
+    )
+
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '## Ta watchlist personnelle\n' +
+        'Renseigne ton pseudo Letterboxd et laisse le hasard sélectionner un film parmi ceux que tu souhaites regarder.\n' +
+        '-# Ta watchlist doit être accessible publiquement.'
+      )
+    )
+
+    .addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('letterboxd_watchlist')
+          .setLabel('Tirer un film de ma watchlist')
+          .setStyle(ButtonStyle.Secondary)
+      )
+    )
+
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '## Ton espace cinéma\n' +
+        'Retrouve les films que tu as sélectionnés et gère ton profil Letterboxd personnel.'
+      )
+    )
+
+    .addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('letterboxd_history')
+          .setLabel('Mon historique personnel')
+          .setStyle(ButtonStyle.Secondary),
+
+        new ButtonBuilder()
+          .setCustomId('letterboxd_profile')
+          .setLabel('Mon profil')
+          .setStyle(ButtonStyle.Secondary)
+      )
+    );
+}
+
+async function publishLetterboxdPanel(guild) {
+  const channel = await guild.channels.fetch(
+    LETTERBOXD_CONFIG.panelChannelId
+  );
+
+  if (!channel?.isTextBased()) {
+    throw new Error('Salon roulette introuvable.');
+  }
+
+  const saved = await getConfigValue(
+    LETTERBOXD_CONFIG.panelConfigKey,
+    null
+  );
+
+  const container = buildLetterboxdMainPanel(guild);
+
+  let message = null;
+
+  if (saved?.messageId) {
+    try {
+      message = await channel.messages.fetch(
+        saved.messageId
+      );
+    } catch (error) {
+      if (error.code !== 10008) throw error;
+    }
+  }
+
+  if (message) {
+    await message.edit({
+      components: [container]
+    });
+  } else {
+    message = await channel.send({
+      components: [container],
+      flags: MessageFlags.IsComponentsV2
+    });
+  }
+
+  await setConfigValue(
+    LETTERBOXD_CONFIG.panelConfigKey,
+    {
+      channelId: channel.id,
+      messageId: message.id
+    }
+  );
+
+  console.log('✅ Letterboxd — Panneau synchronisé');
+
+  return message;
+}
+
 const WATCH_CATEGORY_ID = '1569389053852520658';
 const WATCH_PANEL_CHANNEL_ID = '1569389930713714858';
 const WATCH_PANEL_CONFIG_KEY = 'watchPublicPanel';
 
 const WATCH_CONFIG = {
-  maxSearchesPerMember: 5,
+  maxSearchesPerMember: 3,
   checkIntervalMs: 60_000,
   initialResultsLimit: 10,
   defaultMentions: false,
@@ -1916,6 +2130,8 @@ async function publishWatchPublicPanel(guild) {
   return message;
 }
 
+const watchDeleteConfirmations = new Map();
+
 async function buildWatchPersonalPanel(guild, userId) {
   const searches = await WatchSearch.find({
     guildId: guild.id,
@@ -1926,8 +2142,8 @@ async function buildWatchPersonalPanel(guild, userId) {
     .setAccentColor(EMBED_COLOR)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `# Mes recherches (${searches.length}/${WATCH_CONFIG.maxSearchesPerMember})\n` +
-        '-# Gère l’ensemble de tes recherches et leurs paramètres.'
+        `# Mes recherches (${searches.length}/${userId === BOT_OWNER_ID ? '∞' : WATCH_CONFIG.maxSearchesPerMember})\n` +
+        '-# Retrouve l’ensemble de tes recherches d’annonces, gère leur statut et personnalise tes notifications à tout moment depuis ce panneau.'
       )
     );
 
@@ -1945,8 +2161,13 @@ async function buildWatchPersonalPanel(guild, userId) {
     const emoji = getWatchEmoji(guild, search.platform);
     const platform = WATCH_CONFIG.platforms[search.platform].name;
 
-    const statusEmoji = search.paused ? '🟡' : '🟢';
-    const mentionEmoji = search.mentions ? '🔔' : '🔕';
+    const statusEmoji = search.paused
+  ? '<a:status_pause:1577264319924801617>'
+  : '<a:status_active:1577264308415504465>';
+
+const mentionEmoji = search.mentions
+  ? '<a:notif_active:1577265086844895252>'
+  : '<:notif_disabled:1577265097171271720>';
 
     const searchLink = search.searchUrl
       ? `[Ouvrir la recherche](${search.searchUrl})`
@@ -1959,43 +2180,39 @@ async function buildWatchPersonalPanel(guild, userId) {
       )
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          `-# ${emoji} ${platform} · <#${search.channelId}> · ${searchLink} · ${statusEmoji} · ${mentionEmoji}`
+          `-# ${statusEmoji} ${mentionEmoji} ${emoji} ${platform} · <#${search.channelId}> · ${searchLink}`
         )
       )
-      .addActionRowComponents(
-        new ActionRowBuilder().addComponents(
+      const confirmationKey = `${guild.id}:${userId}:${search._id}`;
+
+const isConfirming =
+  (watchDeleteConfirmations.get(confirmationKey) || 0) > Date.now();
+
+container.addActionRowComponents(
+  new ActionRowBuilder().addComponents(
 
           new ButtonBuilder()
-            .setCustomId(`watch_personal_pause_${search._id}`)
-            .setLabel(
-              search.paused
-                ? 'Réactiver'
-                : 'Mettre en pause'
-            )
-            .setStyle(
-              search.paused
-                ? ButtonStyle.Success
-                : ButtonStyle.Danger
-            ),
+  .setCustomId(`watch_personal_pause_${search._id}`)
+  .setLabel(search.paused ? 'Réactiver' : 'Mettre en pause')
+  .setStyle(ButtonStyle.Secondary),
 
-          new ButtonBuilder()
-            .setCustomId(`watch_personal_mentions_${search._id}`)
-            .setLabel(
-              search.mentions
-                ? 'Désactiver les mentions'
-                : 'Activer les mentions'
-            )
-            .setStyle(
-              search.mentions
-                ? ButtonStyle.Danger
-                : ButtonStyle.Success
-            ),
+new ButtonBuilder()
+  .setCustomId(`watch_personal_mentions_${search._id}`)
+  .setLabel(
+    search.mentions
+      ? 'Désactiver les mentions'
+      : 'Activer les mentions'
+  )
+  .setStyle(ButtonStyle.Secondary),
 
-          new ButtonBuilder()
-            .setCustomId(`watch_personal_delete_${search._id}`)
-            .setLabel('Supprimer')
-            .setStyle(ButtonStyle.Danger)
-        )
+new ButtonBuilder()
+  .setCustomId(
+    `watch_personal_${isConfirming ? 'confirm' : 'delete'}_${search._id}`
+  )
+  .setLabel(isConfirming ? 'Confirmer' : 'Supprimer')
+  .setStyle(
+    isConfirming ? ButtonStyle.Danger : ButtonStyle.Secondary
+  ))
       );
   }
 
@@ -4108,16 +4325,8 @@ function buildWatchListingCard(guild, platform, listing, search) {
   }
 
 
-  if (platform === 'vinted' && details.length > 0) {
+if (platform === 'vinted' && details.length > 0) {
   details.splice(0, details.length, details.join(' · '));
-
-  if (search.mentions) {
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(
-      `-# <@${search.userId}>`
-    )
-  );
-}
 }
 
 if (platform === 'leboncoin') {
@@ -4252,11 +4461,9 @@ const location = listing.location
 
 
     const header =
-    `### ${emoji ? emoji + ' ' : ''}${platformName.toUpperCase()}` +
-    ` · NOUVELLE ANNONCE DÉTECTÉE`;
+    `### ${emoji ? emoji + ' ' : ''}${title}`;
 
   const info = [
-    `### ${title}`,
     `# ${price}`,
     ...(platform === 'vinted'
       ? ['-# Prix incluant les frais de protection Vinted']
@@ -4320,6 +4527,14 @@ const location = listing.location
           .setURL(listing.url)
       )
     );
+
+      if (search.mentions) {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `-# <@${search.userId}>`
+      )
+    );
+  }
 
   return container;
 }
@@ -8114,6 +8329,16 @@ client.once(Events.ClientReady, async () => {
   
 await initMongo();
 
+try {
+  await testTmdbConnection();
+  await publishLetterboxdPanel(guild);
+} catch (error) {
+  console.error(
+    '❌ Initialisation Letterboxd :',
+    error.message
+  );
+}
+
 await watchCleanupMissingChannels();
 
 await cleanupOldWatchManagementPanels();
@@ -9014,6 +9239,20 @@ function buildPPCreateModal() {
 client.on('interactionCreate', async (interaction) => {
   try {
 
+    // ============================================================
+// LETTERBOXD — INTERACTIONS DISCORD
+// ============================================================
+
+if (
+  interaction.isButton() &&
+  interaction.customId.startsWith('letterboxd_')
+) {
+  return interaction.reply({
+    content: 'Cette fonctionnalité est en cours de développement.',
+    flags: MessageFlags.Ephemeral
+  });
+}
+
 
 // ============================================================
 // SURVEILLANCE — INTERACTIONS DISCORD
@@ -9626,9 +9865,12 @@ if (
       userId: interaction.user.id
     });
 
-    if (count >= WATCH_CONFIG.maxSearchesPerMember) {
+    if (
+  interaction.user.id !== BOT_OWNER_ID &&
+  count >= WATCH_CONFIG.maxSearchesPerMember
+) {
       return interaction.reply({
-        content: 'Tu as déjà 5 recherches. Supprime une recherche pour en créer une autre.',
+        content: 'Tu as déjà 3 recherches. Supprime une recherche pour en créer une autre.',
         flags: MessageFlags.Ephemeral
       });
     }
@@ -9689,9 +9931,12 @@ if (
     userId: interaction.user.id
   });
 
-  if (count >= WATCH_CONFIG.maxSearchesPerMember) {
+  if (
+  interaction.user.id !== BOT_OWNER_ID &&
+  count >= WATCH_CONFIG.maxSearchesPerMember
+) {
     return interaction.reply({
-      content: 'Tu as atteint la limite de 5 recherches.',
+      content: 'Tu as atteint la limite de 3 recherches.',
       flags: MessageFlags.Ephemeral
     });
   }
@@ -9778,7 +10023,10 @@ modal.addComponents(
       userId: interaction.user.id
     });
 
-    if (count >= WATCH_CONFIG.maxSearchesPerMember) {
+    if (
+  interaction.user.id !== BOT_OWNER_ID &&
+  count >= WATCH_CONFIG.maxSearchesPerMember
+) {
       return interaction.editReply(
         'Tu as atteint la limite de 5 recherches.'
       );
@@ -9933,40 +10181,39 @@ if (
     return refreshPanel();
   }
 
-  if (action === 'delete') {
-    const confirmation = new ContainerBuilder()
-      .setAccentColor(0xB63B3B)
-      .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(
-          '# Confirmation de suppression\n' +
-          `**Recherche :** ${search.customName || search.keywords || 'Sans nom'}\n\n` +
-          'Veux-tu vraiment supprimer cette recherche ?\n' +
-          '-# Le salon privé et ses messages seront définitivement supprimés.'
-        )
-      )
-      .addSeparatorComponents(
-        new SeparatorBuilder()
-          .setSpacing(SeparatorSpacingSize.Small)
-      )
-      .addActionRowComponents(
-        new ActionRowBuilder().addComponents(
-          new ButtonBuilder()
-            .setCustomId(`watch_personal_confirm_${search._id}`)
-            .setLabel('Confirmer')
-            .setStyle(ButtonStyle.Danger),
 
-          new ButtonBuilder()
-            .setCustomId(`watch_personal_cancel_${search._id}`)
-            .setLabel('Annuler')
-            .setStyle(ButtonStyle.Secondary)
-        )
+  const confirmationKey =
+  `${interaction.guildId}:${interaction.user.id}:${searchId}`;
+
+if (action === 'delete') {
+  const expiresAt = Date.now() + 10000;
+
+  watchDeleteConfirmations.set(
+    confirmationKey,
+    expiresAt
+  );
+
+  await refreshPanel();
+
+  setTimeout(async () => {
+    if (
+      watchDeleteConfirmations.get(confirmationKey) !== expiresAt
+    ) return;
+
+    watchDeleteConfirmations.delete(confirmationKey);
+
+    try {
+      await refreshPanel();
+    } catch (error) {
+      console.error(
+        'Erreur expiration confirmation surveillance :',
+        error
       );
+    }
+  }, 10000);
 
-    return interaction.editReply({
-      components: [confirmation],
-      allowedMentions: { parse: [] }
-    });
-  }
+  return;
+}
 
   if (action === 'pause') {
     search.paused = !search.paused;
@@ -9985,34 +10232,43 @@ if (
     return refreshPanel();
   }
 
-  if (action === 'confirm') {
-    const channel = await interaction.guild.channels
-      .fetch(search.channelId)
-      .catch(error => {
-        if (error.code === 10003) return null;
-        throw error;
-      });
+if (action === 'confirm') {
+  const expiresAt =
+    watchDeleteConfirmations.get(confirmationKey) || 0;
 
-    // Arrêter la surveillance avant de supprimer le salon.
-    search.paused = true;
-    await search.save();
-
-    if (channel) {
-      await channel.delete(
-        'Recherche de surveillance supprimée'
-      );
-    }
-
-    await WatchSearch.deleteOne({
-      _id: search._id
-    });
-
-    await WatchNotification.deleteMany({
-      searchId: search._id
-    });
-
+  if (expiresAt <= Date.now()) {
+    watchDeleteConfirmations.delete(confirmationKey);
     return refreshPanel();
   }
+
+  watchDeleteConfirmations.delete(confirmationKey);
+
+  const channel = await interaction.guild.channels
+    .fetch(search.channelId)
+    .catch(error => {
+      if (error.code === 10003) return null;
+      throw error;
+    });
+
+  search.paused = true;
+  await search.save();
+
+  if (channel) {
+    await channel.delete(
+      'Recherche de surveillance supprimée'
+    );
+  }
+
+  await WatchSearch.deleteOne({
+    _id: search._id
+  });
+
+  await WatchNotification.deleteMany({
+    searchId: search._id
+  });
+
+  return refreshPanel();
+}
 }
 
   // Gestion d'une recherche existante
