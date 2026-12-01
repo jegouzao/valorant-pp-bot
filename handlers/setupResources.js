@@ -523,27 +523,13 @@ async function organizeRoles(guild, resources) {
     return role;
   });
 
-    console.log('[SETUP] Hiérarchie réelle :',
-    [...guild.roles.cache.values()]
-      .sort((a, b) => b.comparePositionTo(a))
-      .map(role => ({
-        name: role.name,
-        position: role.position,
-        rawPosition: role.rawPosition,
-        editable: role.editable,
-        managed: role.managed
-      }))
-  );
-
   const availablePositions = roles
-    .map(role => role.rawPosition)
+    .map(role => role.position)
     .sort((a, b) => a - b);
 
   if (
-    availablePositions.some(
-      position =>
-        position <= 0 ||
-        position >= botHighestRole.rawPosition
+    roles.some(role =>
+      role.comparePositionTo(botHighestRole) >= 0
     )
   ) {
     throw new Error(
@@ -552,7 +538,7 @@ async function organizeRoles(guild, resources) {
   }
 
   console.log(
-    `[SETUP] Position du bot : ${botHighestRole.rawPosition}`
+    `[SETUP] Position du bot : ${botHighestRole.position}`
   );
 
   console.log(
@@ -566,8 +552,6 @@ async function organizeRoles(guild, resources) {
       position: availablePositions[index]
     }))
   );
-
-  console.log('✅ Hiérarchie des rôles configurée');
 }
 
 // ============================================================
