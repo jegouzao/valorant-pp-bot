@@ -2894,7 +2894,21 @@ addText(
 );
 
 
-  // BANDE-ANNONCE
+// BANDE-ANNONCE
+
+const trailers = (movie.videos?.results || [])
+  .filter(video =>
+    video.site === 'YouTube' &&
+    video.type === 'Trailer'
+  );
+
+const trailer =
+  trailers.find(v => v.iso_639_1 === 'fr' && v.official) ||
+  trailers.find(v => v.iso_639_1 === 'fr') ||
+  trailers.find(v => v.official) ||
+  trailers[0];
+
+// BOUTONS
 
 const buttons = [
   new ButtonBuilder()
