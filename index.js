@@ -2010,42 +2010,291 @@ function buildLetterboxdUsernameModal() {
     );
 }
 
-function buildLetterboxdTestResult(guild, film, source, total) {
+async function getLetterboxdMovieDetails(film) {
+  const yearMatch = film.title.match(/\((\d{4})\)\s*$/);
+
+  const year = yearMatch ? yearMatch[1] : null;
+
+  const title = film.title
+    .replace(/\s*\(\d{4}\)\s*$/, '')
+    .trim();
+
+  const results = await tmdbRequest('/search/movie', {
+    query: title,
+    year: year || undefined,
+    language: LETTERBOXD_CONFIG.language,
+    include_adult: false
+  });
+
+  const movie = results.results?.[0];
+
+  if (!movie) {
+    throw new Error(`Film introuvable sur TMDB : ${title}`);
+  }
+
+  return tmdbRequest(`/movie/${movie.id}`, {
+    language: LETTERBOXD_CONFIG.language,
+    append_to_response: 'credits,videos,watch/providers',
+    include_video_language: 'fr,en'
+  });
+}
+
+async function buildLetterboxdTestResult(
+  guild,
+  film,
+  source,
+  total
+) {
+  const {
+    SectionBuilder,
+    ThumbnailBuilder,
+    MediaGalleryBuilder,
+    MediaGalleryItemBuilder
+  } = require('discord.js');
+
+  const movie = await getLetterboxdMovieDetails(film);
+
   const emoji =
     guild.emojis.cache
       .get(LETTERBOXD_CONFIG.emojiId)
       ?.toString() || '🎬';
 
-  return new ContainerBuilder()
-    .setAccentColor(EMBED_COLOR)
+  const image = (path, size = 'w500') =>
+    `${LETTERBOXD_CONFIG.tmdbImageUrl}/${size}${path}`;
 
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `# ${emoji} ${film.title}\n` +
-        `-# ${source} · ${total} films disponibles`
-      )
-    )
+  const year = movie.release_date?.slice(0, 4) || '';
 
-    .addSeparatorComponents(
-      new SeparatorBuilder()
-        .setDivider(true)
-        .setSpacing(SeparatorSpacingSize.Small)
-    )
+  const directors = (movie.credits?.crew || [])
+    .filter(person => person.job === 'Director')
+    .map(person => person.name)
+    .join(', ') || 'Non renseigné';
 
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        'Ton prochain film a été sélectionné aléatoirement.'
-      )
-    )
+  const genres = (movie.genres || [])
+    .map(genre => genre.name)
+    .join(' · ') || 'Non renseigné';
 
-    .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setLabel('Voir sur Letterboxd')
-          .setStyle(ButtonStyle.Link)
-          .setURL(film.url)
+  const countries = (movie.production_countries || [])
+    .map(country => country.name)
+    .join(', ') || 'Non renseigné';
+
+  const duration = movie.runtime
+    ? `${Math.floor(movie.runtime / 60)} h ${String(
+        movie.runtime % 60
+      ).padStart(2, '0')} min`
+    : 'Non renseignée';
+
+  const rating = movie.vote_count
+    ? `${movie.vote_average.toFixed(1)}/10`
+    : 'Non disponible';
+
+  const money = value =>
+    value > 0
+      ? new Intl.NumberFormat('fr-FR', {
+          style: 'currency',
+          currency: 'USD',
+          maximumFractionDigits: 0
+        }).format(value)
+      : 'Non renseigné';
+
+  const container = new ContainerBuilder()
+    .setAccentColor(EMBED_COLOR);
+
+  const separator = () =>
+    new SeparatorBuilder()
+      .setDivider(true)
+      .setSpacing(SeparatorSpacingSize.Small);
+
+  const addText = content =>
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(content)
+    );
+
+  const header =
+    `# ${emoji} ${movie.title}${year ? ` (${year})` : ''}\n` +
+    `-# ${source} · ${total} film(s) disponible(s)`;
+
+  addText(header);
+
+  container.addSeparatorComponents(separator());
+
+  const information =
+    `**Réalisateur :** ${directors}\n` +
+    `**Note TMDB :** ${rating}\n` +
+    `**Durée :** ${duration}\n` +
+    `**Genres :** ${genres}\n` +
+    `**Pays :** ${countries}\n` +
+    `**Budget :** ${money(movie.budget)}\n` +
+    `**Box-office :** ${money(movie.revenue)}`;
+
+  if (movie.poster_path) {
+    container.addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(
+          new TextDisplayBuilder()
+            .setContent(information)
+        )
+        .setThumbnailAccessory(
+          new ThumbnailBuilder()
+            .setURL(image(movie.poster_path))
+        )
+    );
+  } else {
+    addText(information);
+  }
+
+  container.addSeparatorComponents(separator());
+
+  addText(
+    '## Synopsis\n' +
+    (movie.overview || 'Synopsis indisponible.')
+      .slice(0, 2500)
+  );
+
+  // DISTRIBUTION
+
+  const cast = (movie.credits?.cast || [])
+    .slice(0, LETTERBOXD_CONFIG.castLimit);
+
+  if (cast.length) {
+    container.addSeparatorComponents(separator());
+
+    addText('## Distribution principale');
+
+    for (const actor of cast) {
+      const actorText =
+        `**${actor.name}**\n` +
+        `-# ${actor.character || 'Rôle non renseigné'}`;
+
+      if (actor.profile_path) {
+        container.addSectionComponents(
+          new SectionBuilder()
+            .addTextDisplayComponents(
+              new TextDisplayBuilder()
+                .setContent(actorText)
+            )
+            .setThumbnailAccessory(
+              new ThumbnailBuilder()
+                .setURL(image(actor.profile_path, 'w185'))
+            )
+        );
+      } else {
+        addText(actorText);
+      }
+    }
+  }
+
+  // PLATEFORMES DE VISIONNAGE
+
+  container.addSeparatorComponents(separator());
+
+  addText(
+    '## Où regarder ce film ?\n' +
+    '-# Disponibilités en France'
+  );
+
+  const providers =
+    movie['watch/providers']?.results?.[
+      LETTERBOXD_CONFIG.region
+    ];
+
+  const providerGroups = [
+    ['Inclus dans un abonnement', providers?.flatrate],
+    ['Location', providers?.rent],
+    ['Achat', providers?.buy],
+    ['Gratuit', providers?.free],
+    ['Gratuit avec publicité', providers?.ads]
+  ];
+
+  let hasProviders = false;
+
+  for (const [label, platforms] of providerGroups) {
+    if (!platforms?.length) continue;
+
+    hasProviders = true;
+
+    addText(
+      `**${label}**\n` +
+      platforms.map(p => p.provider_name).join(' · ')
+    );
+  }
+
+  if (!hasProviders) {
+    addText(
+      '-# Aucune disponibilité renseignée actuellement.'
+    );
+  }
+
+  // BANDE-ANNONCE
+
+  const trailers = (movie.videos?.results || [])
+    .filter(video =>
+      video.site === 'YouTube' &&
+      video.type === 'Trailer'
+    );
+
+  const trailer =
+    trailers.find(v => v.iso_639_1 === 'fr' && v.official) ||
+    trailers.find(v => v.iso_639_1 === 'fr') ||
+    trailers.find(v => v.official) ||
+    trailers[0];
+
+  if (trailer) {
+    container.addSeparatorComponents(separator());
+
+    addText('## Bande-annonce');
+
+    container.addMediaGalleryComponents(
+      new MediaGalleryBuilder().addItems(
+        new MediaGalleryItemBuilder()
+          .setURL(
+            `https://i.ytimg.com/vi/${trailer.key}/hqdefault.jpg`
+          )
       )
     );
+  }
+
+  // BOUTONS
+
+  container.addSeparatorComponents(separator());
+
+  const buttons = [
+    new ButtonBuilder()
+      .setLabel('Letterboxd')
+      .setStyle(ButtonStyle.Link)
+      .setURL(film.url)
+  ];
+
+  if (trailer) {
+    buttons.push(
+      new ButtonBuilder()
+        .setLabel('Bande-annonce')
+        .setStyle(ButtonStyle.Link)
+        .setURL(
+          `https://www.youtube.com/watch?v=${trailer.key}`
+        )
+    );
+  }
+
+  if (providers?.link) {
+    buttons.push(
+      new ButtonBuilder()
+        .setLabel('Où regarder ?')
+        .setStyle(ButtonStyle.Link)
+        .setURL(providers.link)
+    );
+  }
+
+  container.addActionRowComponents(
+    new ActionRowBuilder().addComponents(...buttons)
+  );
+
+  addText(
+    '-# This product uses the TMDB API but is not ' +
+    'endorsed or certified by TMDB.\n' +
+    '-# Disponibilités fournies par JustWatch.'
+  );
+
+  return container;
 }
 
 const WATCH_CATEGORY_ID = '1569389053852520658';
@@ -9506,7 +9755,7 @@ if (
 
     const film = pickRandomLetterboxdFilm(films);
 
-    const container = buildLetterboxdTestResult(
+    const container = await buildLetterboxdTestResult(
       interaction.guild,
       film,
       source,
