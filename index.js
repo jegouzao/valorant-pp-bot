@@ -2105,9 +2105,9 @@ async function buildLetterboxdCastBanner(cast) {
           Buffer.from(await response.arrayBuffer())
         )
           .resize(portraitWidth, portraitHeight, {
-            fit: 'cover',
-            position: 'attention'
-          })
+  fit: 'cover',
+  position: 'north'
+})
           .png()
           .toBuffer();
 
@@ -2136,28 +2136,76 @@ async function buildLetterboxdCastBanner(cast) {
       top: 0
     });
 
-    const label = Buffer.from(`
-      <svg width="${portraitWidth}" height="80">
-        <text
-          x="${portraitWidth / 2}"
-          y="32"
-          text-anchor="middle"
-          font-family="sans-serif"
-          font-size="23"
-          font-weight="bold"
-          fill="#ffffff"
-        >${escapeXml(shorten(actor.name, 23))}</text>
+    const fontFile = path.join(
+  __dirname,
+  'assets',
+  'fonts',
+  'DejaVuSans.ttf'
+);
 
-        <text
-          x="${portraitWidth / 2}"
-          y="60"
-          text-anchor="middle"
-          font-family="sans-serif"
-          font-size="19"
-          fill="#b5bac1"
-        >${escapeXml(shorten(actor.character, 26))}</text>
-      </svg>
-    `);
+const renderLabel = async (
+  text,
+  fontSize,
+  color,
+  bold = false
+) => {
+  return sharp({
+    text: {
+      text: `<span foreground="${color}">` +
+        (bold ? '<b>' : '') +
+        escapeXml(text) +
+        (bold ? '</b>' : '') +
+        '</span>',
+      font: `DejaVu Sans ${fontSize}`,
+      fontfile: fontFile,
+      width: portraitWidth - 10,
+      height: 32,
+      align: 'centre',
+      rgba: true
+    }
+  }).png().toBuffer();
+};
+
+const actorName = await renderLabel(
+  shorten(actor.name, 23),
+  23,
+  '#ffffff',
+  true
+);
+
+const characterName = await renderLabel(
+  shorten(actor.character, 26),
+  19,
+  '#b5bac1'
+);
+
+const label = await sharp({
+  create: {
+    width: portraitWidth,
+    height: 80,
+    channels: 4,
+    background: {
+      r: 0,
+      g: 0,
+      b: 0,
+      alpha: 0
+    }
+  }
+})
+  .composite([
+    {
+      input: actorName,
+      left: 5,
+      top: 8
+    },
+    {
+      input: characterName,
+      left: 5,
+      top: 40
+    }
+  ])
+  .png()
+  .toBuffer();
 
     layers.push({
       input: label,
@@ -2213,6 +2261,30 @@ async function buildLetterboxdTestResult(
     .map(person => person.name)
     .join(', ') || 'Non renseigné';
 
+    const getCrewNames = jobs =>
+  [...new Set(
+    (movie.credits?.crew || [])
+      .filter(person => jobs.includes(person.job))
+      .map(person => person.name)
+      .filter(Boolean)
+  )].slice(0, 3).join(', ');
+
+const composers = getCrewNames([
+  'Original Music Composer',
+  'Composer'
+]);
+
+const soundDesigners = getCrewNames([
+  'Sound Designer',
+  'Supervising Sound Editor'
+]);
+
+const soundMixers = getCrewNames([
+  'Sound Re-Recording Mixer',
+  'Production Sound Mixer',
+  'Sound Mixer'
+]);
+
   const genres = (movie.genres || [])
     .map(genre => genre.name)
     .join(' · ') || 'Non renseigné';
@@ -2240,8 +2312,24 @@ const countries = (movie.production_countries || [])
     : 'Non renseignée';
 
   const rating = movie.vote_count
-    ? `${movie.vote_average.toFixed(1)}/10`
-    : 'Non disponible';
+  ? `${movie.vote_average.toFixed(1)}/10`
+  : 'Non disponible';
+
+const ratingStars = movie.vote_count
+  ? (() => {
+      const score = Math.round(
+        Math.max(0, Math.min(10, movie.vote_average))
+      ) / 2;
+
+      const full = Math.floor(score);
+      const half = score % 1 !== 0;
+      const empty = 5 - full - (half ? 1 : 0);
+
+      return '★'.repeat(full) +
+        (half ? '⯨' : '') +
+        '☆'.repeat(empty);
+    })()
+  : '☆☆☆☆☆';
 
   const money = value => {
   if (!value || value <= 0) return null;
@@ -2299,10 +2387,26 @@ const countries = (movie.production_countries || [])
 
 const information = [
   `Réalisé par **${directors}**`,
-  `★ **${rating}** — TMDB`,
-  `${duration} · ${countries}`,
-  genres,
-  financialInfo ? `-# ${financialInfo}` : null
+  `-# ${ratingStars} · ${rating} — TMDB`,
+  `-# ${duration} · ${countries}`,
+  `-# ${genres}`,
+
+  composers
+    ? `-# Musique originale : ${composers}`
+    : null,
+
+  soundDesigners
+    ? `-# Conception sonore : ${soundDesigners}`
+    : null,
+
+  soundMixers
+    ? `-# Prise de son / Mixage : ${soundMixers}`
+    : null,
+
+  financialInfo
+    ? `-# ${financialInfo}`
+    : null
+
 ].filter(Boolean).join('\n');
 
   if (movie.poster_path) {
@@ -2323,11 +2427,15 @@ const information = [
 
   container.addSeparatorComponents(separator());
 
-  addText(
-    '## Synopsis\n' +
-    (movie.overview || 'Synopsis indisponible.')
-      .slice(0, 2500)
-  );
+addText(
+  '## Synopsis\n' +
+  (movie.overview || 'Synopsis indisponible.')
+    .slice(0, 2500)
+    .split(/\r?\n/)
+    .filter(line => line.trim())
+    .map(line => `-# ${line}`)
+    .join('\n')
+);
 
   const files = [];
 
@@ -2500,11 +2608,11 @@ addText(
     new ActionRowBuilder().addComponents(...buttons)
   );
 
-  addText(
-    '-# This product uses the TMDB API but is not ' +
-    'endorsed or certified by TMDB.\n' +
-    '-# Disponibilités fournies par JustWatch.'
-  );
+addText(
+  '-# Ce produit utilise l’API TMDB, mais n’est ' +
+  'ni approuvé ni certifié par TMDB.\n' +
+  '-# Disponibilités fournies par JustWatch.'
+);
 
   return { container, files };
 }
