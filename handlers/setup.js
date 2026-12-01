@@ -55,24 +55,20 @@ const setupCommand = new SlashCommandBuilder()
 // ============================================================
 
 async function validateInstallation(guild) {
-      if (process.env.ALLOW_SERVER_SETUP !== 'true') {
+  if (process.env.ALLOW_SERVER_SETUP !== 'true') {
     throw new Error(
       'Installation désactivée. ALLOW_SERVER_SETUP doit être explicitement activé.'
     );
   }
 
-  const members = await guild.members.fetch();
+  await guild.fetch();
 
-  const otherMembers = members.filter(member =>
-    !member.user.bot &&
-    member.id !== guild.ownerId
-  );
-
-  if (otherMembers.size > 0) {
+  if (!guild.features.includes('COMMUNITY')) {
     throw new Error(
-      'Le serveur contient déjà des membres humains. Installation refusée.'
+      'Active le mode Communauté avant de lancer /setup.'
     );
   }
+
   const botMember = await guild.members.fetchMe();
 
   if (
@@ -85,16 +81,25 @@ async function validateInstallation(guild) {
     );
   }
 
-  if (!guild.features.includes('COMMUNITY')) {
-    throw new Error(
-      'Active le mode Communauté avant de lancer /setup.'
-    );
-  }
-
   loadEmojiManifest();
 
   await guild.roles.fetch();
   await guild.channels.fetch();
+
+  const members = await guild.members.list({
+    limit: 3
+  });
+
+  if (
+    guild.memberCount > 2 ||
+    members.size !== 2 ||
+    !members.has(guild.ownerId) ||
+    !members.has(botMember.id)
+  ) {
+    throw new Error(
+      'L’installation nécessite un serveur contenant uniquement son propriétaire et Boombot.'
+    );
+  }
 
   return true;
 }
@@ -169,24 +174,7 @@ async function handleSetup(interaction, client, guildId) {
       );
     }
 
-    // Première installation : refuser les serveurs
-    // contenant déjà des membres humains autres
-    // que leur propriétaire.
-
-    if (!existing) {
-      const members = await guild.members.fetch();
-
-      const otherMembers = members.filter(member =>
-        !member.user.bot &&
-        member.id !== guild.ownerId
-      );
-
-      if (otherMembers.size > 0) {
-        throw new Error(
-          'L’installation initiale est réservée à un serveur vierge, sans autres membres humains.'
-        );
-      }
-
+        if (!existing) {
       await ServerConfig.create({
         guildId,
         status: 'pending',
