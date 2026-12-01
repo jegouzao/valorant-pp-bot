@@ -10846,8 +10846,8 @@ if (
 
   try {
     await fetchLetterboxdPage(
-      `https://letterboxd.com/${username}/`
-    );
+  `https://letterboxd.com/${username}/watchlist/`
+);
 
     await LetterboxdProfile.findOneAndUpdate(
       {
