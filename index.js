@@ -2002,63 +2002,6 @@ async function buildWatchPersonalPanel(guild, userId) {
   return container;
 }
 
-  for (const search of searches) {
-    const emoji = getWatchEmoji(guild, search.platform);
-    const platform = WATCH_CONFIG.platforms[search.platform].name;
-
-    const name = String(
-      search.customName || search.keywords || 'Sans nom'
-    ).replace(/[\r\n]/g, ' ');
-
-    container
-      .addSeparatorComponents(
-        new SeparatorBuilder()
-          .setSpacing(SeparatorSpacingSize.Small)
-      )
-      .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(
-          `## ${emoji} ${name}\n` +
-          `-# ${platform} · <#${search.channelId}>\n` +
-          `**Statut :** ${search.paused ? '🟠 En pause' : '🟢 Active'}\n` +
-          `**Mentions :** ${search.mentions ? 'Activées' : 'Désactivées'}\n` +
-          (search.searchUrl
-            ? `-# [Ouvrir la recherche](${search.searchUrl})`
-            : '-# Ancienne recherche')
-        )
-      )
-      .addActionRowComponents(
-        new ActionRowBuilder().addComponents(
-          new ButtonBuilder()
-            .setCustomId(`watch_personal_pause_${search._id}`)
-            .setLabel(search.paused ? 'Réactiver' : 'Pause')
-            .setEmoji(search.paused ? '▶️' : '⏸️')
-            .setStyle(
-              search.paused
-                ? ButtonStyle.Success
-                : ButtonStyle.Secondary
-            ),
-
-          new ButtonBuilder()
-            .setCustomId(`watch_personal_mentions_${search._id}`)
-            .setLabel(
-              search.mentions
-                ? 'Désactiver les mentions'
-                : 'Activer les mentions'
-            )
-            .setEmoji(search.mentions ? '🔕' : '🔔')
-            .setStyle(ButtonStyle.Secondary),
-
-          new ButtonBuilder()
-            .setCustomId(`watch_personal_delete_${search._id}`)
-            .setLabel('Supprimer')
-            .setStyle(ButtonStyle.Danger)
-        )
-      );
-  }
-
-  return container;
-}
-
 function buildWatchManagementPanel(guild, search) {
   const platformName =
     WATCH_CONFIG.platforms[search.platform].name;
@@ -2190,6 +2133,68 @@ async function updateWatchManagementPanel(guild, search) {
   });
 }
 
+
+async function cleanupOldWatchManagementPanels() {
+  const searches = await WatchSearch.find({
+    managementMessageId: {
+      $exists: true,
+      $nin: [null, '']
+    }
+  });
+
+  let removed = 0;
+  let failed = 0;
+
+  for (const search of searches) {
+    try {
+      const guild = await client.guilds.fetch(
+        search.guildId
+      );
+
+      const channel = await guild.channels.fetch(
+        search.channelId
+      );
+
+      if (!channel?.isTextBased()) {
+        throw new Error('Salon indisponible');
+      }
+
+      const message = await channel.messages
+        .fetch(search.managementMessageId)
+        .catch(error => {
+          if (error.code === 10008) return null;
+          throw error;
+        });
+
+      if (message) {
+        if (message.author.id !== client.user.id) {
+          throw new Error('Message non créé par le bot');
+        }
+
+        await message.delete();
+      }
+
+      await WatchSearch.updateOne(
+        { _id: search._id },
+        { $set: { managementMessageId: null } }
+      );
+
+      removed++;
+
+    } catch (error) {
+      failed++;
+
+      console.error(
+        `❌ Nettoyage panneau ${search._id} :`,
+        error.message
+      );
+    }
+  }
+
+  console.log(
+    `🧹 Surveillance : ${removed} anciens panneaux retirés, ${failed} échecs.`
+  );
+}
 
 
  // ============================================================
@@ -8111,6 +8116,8 @@ await initMongo();
 
 await watchCleanupMissingChannels();
 
+await cleanupOldWatchManagementPanels();
+
 startWatchScheduler();
 
 
@@ -9840,26 +9847,6 @@ modal.addComponents(
         seenListingIds: []
       });
 
-      const message = await channel.send({
-        components: [
-          buildWatchManagementPanel(guild, search)
-        ],
-        flags: MessageFlags.IsComponentsV2,
-        allowedMentions: { parse: [] }
-      });
-
-      search.managementMessageId = message.id;
-await search.save();
-
-try {
-  await message.pin();
-} catch (error) {
-  console.error(
-    `Impossible d'épingler le panneau de surveillance ${search._id} :`,
-    error
-  );
-}
-
     } catch (error) {
       console.error(
         'Erreur création surveillance :',
@@ -9881,10 +9868,10 @@ try {
       );
     }
 
-    return interaction.editReply(
-      `Recherche créée : ${channel}\n` +
-      'Le lien est enregistré. La récupération automatique des annonces sera activée après installation du connecteur.'
-    );
+return interaction.editReply(
+  `Recherche créée : ${channel}\n` +
+  'Tu peux gérer ta recherche depuis le panneau de contrôle.'
+);
   }
 
 
@@ -9986,10 +9973,6 @@ if (
 
     await search.save();
 
-    await updateWatchManagementPanel(
-      interaction.guild,
-      search
-    );
 
     return refreshPanel();
   }
