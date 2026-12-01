@@ -1639,7 +1639,7 @@ const LETTERBOXD_CONFIG = {
   cacheDurationMs: 6 * 60 * 60 * 1000,
   requestTimeoutMs: 15000,
 
-  castLimit: 3
+castLimit: 5
 };
 
 async function tmdbRequest(endpoint, params = {}) {
@@ -2044,12 +2044,12 @@ async function getLetterboxdMovieDetails(film) {
 // ============================================================
 
 async function buildLetterboxdCastBanner(cast) {
-  const width = 900;
-  const height = 370;
+const width = 900;
+const height = 235;
 
-  const portraitWidth = 290;
-  const portraitHeight = 290;
-  const gap = 15;
+const portraitWidth = 168;
+const portraitHeight = 170;
+const gap = 12;
 
   const escapeXml = value =>
     String(value || '').replace(/[<>&"']/g, char => ({
@@ -2070,7 +2070,7 @@ async function buildLetterboxdCastBanner(cast) {
 
   const layers = [];
 
-  const actors = cast.slice(0, 3);
+  const actors = cast.slice(0, LETTERBOXD_CONFIG.castLimit);
 
   const totalWidth =
     actors.length * portraitWidth +
@@ -2107,7 +2107,12 @@ async function buildLetterboxdCastBanner(cast) {
 .resize(portraitWidth, portraitHeight, {
   fit: 'contain',
   position: 'centre',
-  background: '#242429'
+  background: {
+    r: 0,
+    g: 0,
+    b: 0,
+    alpha: 0
+  }
 })
           .png()
           .toBuffer();
@@ -2179,8 +2184,8 @@ const actorDisplayName = [
 ) || actor.name;
 
 const actorName = await renderLabel(
-  shorten(actorDisplayName, 28),
-  19,
+  shorten(actorDisplayName, 22),
+  16,
   '#dbdee1',
   true
 );
@@ -2189,17 +2194,18 @@ const characterName = await renderLabel(
   shorten(
     String(actor.character || '')
       .replace(/\(voice\)/gi, '(voix)'),
-    32
+    24
   ),
-  16,
-  '#949ba4'
+  13,
+  '#949ba4',
+  true
 );
 
 const labelLayers = [];
 
 for (const [input, top] of [
-  [actorName, 8],
-  [characterName, 36]
+[actorName, 6],
+[characterName, 28]
 ]) {
   if (!input) continue;
 
@@ -2217,7 +2223,7 @@ for (const [input, top] of [
 const label = await sharp({
   create: {
     width: portraitWidth,
-    height: 80,
+height: 65,
     channels: 4,
     background: {
       r: 0,
@@ -2411,7 +2417,7 @@ const ratingStars = movie.vote_count
 
 const information = [
   `Réalisé par **${directors}**`,
-  `-# ${ratingStars} · ${rating} — TMDB`,
+  `-# ${ratingStars} · ${rating} · TMDB`,
   `-# ${duration} · ${countries}`,
   `-# ${genres}`,
 
@@ -2543,8 +2549,7 @@ const remainingProviders = Math.max(
 );
 
 addText(
-  '## Où regarder ?\n' +
-  '-# Disponibilités en France\n' +
+  '-# **Disponibilités en France**\n' +
   (
     providerNames
       ? `-# ${providerNames}` +
@@ -2580,7 +2585,7 @@ addText(
 
   const buttons = [
     new ButtonBuilder()
-      .setLabel('Letterboxd')
+      .setLabel('Accéder à la page Letterboxd')
       .setStyle(ButtonStyle.Link)
       .setURL(film.url)
   ];
@@ -2588,7 +2593,7 @@ addText(
   if (trailer) {
     buttons.push(
       new ButtonBuilder()
-        .setLabel('Bande-annonce')
+        .setLabel('Voir la bande-annonce')
         .setStyle(ButtonStyle.Link)
         .setURL(
           `https://www.youtube.com/watch?v=${trailer.key}`
@@ -2596,14 +2601,6 @@ addText(
     );
   }
 
-  if (providers?.link) {
-    buttons.push(
-      new ButtonBuilder()
-        .setLabel('Où regarder ?')
-        .setStyle(ButtonStyle.Link)
-        .setURL(providers.link)
-    );
-  }
 
   container.addActionRowComponents(
     new ActionRowBuilder().addComponents(...buttons)
