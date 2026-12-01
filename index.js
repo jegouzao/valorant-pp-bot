@@ -574,6 +574,7 @@ const TEMP_VOCAL_CATEGORY_ID = '1479549016466395217';
 const WELCOME_CHANNEL_ID = '1474066060528451743';
 
 const ACTIVITIES_CHANNEL_ID = WELCOME_CHANNEL_ID;
+const VALORANT_ACTIVITIES_CHANNEL_ID = '1461346832591360173';
 
 function getPreviousMonthKey(monthKey) {
   const [year, month] = monthKey.split('-').map(Number);
@@ -764,16 +765,29 @@ async function getPermanentAvatar(user) {
   }
 }
 
-async function sendActivityMessage(guild, payload) {
+async function sendActivityMessage(
+  guild,
+  payload,
+  channelId = ACTIVITIES_CHANNEL_ID
+) {
   const channel =
-    guild.channels.cache.get(ACTIVITIES_CHANNEL_ID) ||
-    await guild.channels.fetch(ACTIVITIES_CHANNEL_ID).catch(() => null);
+    guild.channels.cache.get(channelId) ||
+    await guild.channels.fetch(channelId).catch(() => null);
+
+    
 
   if (!channel) return null;
   return channel.send(payload).catch(err => {
   console.error('❌ Erreur envoi activité système :', err);
   return null;
 });
+}
+async function sendValorantActivityMessage(guild, payload) {
+  return sendActivityMessage(
+    guild,
+    payload,
+    VALORANT_ACTIVITIES_CHANNEL_ID
+  );
 }
 
 function getModeratorName(guild, moderator) {
@@ -1417,6 +1431,115 @@ async function syncPersonalWatchAccess(member) {
       );
     }
   }
+}
+
+function buildGuideContainer() {
+  const row = new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('open_rules')
+      .setLabel('Règlement')
+      .setStyle(ButtonStyle.Secondary),
+
+    new ButtonBuilder()
+      .setCustomId('toggle_notif_pp')
+      .setLabel('Notifications PP')
+      .setStyle(ButtonStyle.Secondary),
+
+    new ButtonBuilder()
+      .setCustomId('rank_up')
+      .setLabel('Rank Up')
+      .setStyle(ButtonStyle.Secondary),
+
+    new ButtonBuilder()
+      .setCustomId('apply_organizer')
+      .setLabel('Devenir organisateur')
+      .setStyle(ButtonStyle.Secondary),
+
+    new ButtonBuilder()
+      .setCustomId('open_ticket')
+      .setLabel('Support')
+      .setStyle(ButtonStyle.Secondary)
+  );
+
+  return new ContainerBuilder()
+    .setAccentColor(EMBED_COLOR)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `## <:Roles:1493046347337699499> GUIDE — VALORANT PP`
+      )
+    )
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+    )
+    .addMediaGalleryComponents(
+      new MediaGalleryBuilder().addItems(
+        new MediaGalleryItemBuilder()
+          .setURL(BANNERS.onboarding)
+      )
+    )
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+    )
+    .addActionRowComponents(row);
+}
+
+function buildRulesContainer() {
+  return new ContainerBuilder()
+    .setAccentColor(EMBED_COLOR)
+
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `## <:Roles:1493046347337699499> RÈGLEMENT — VALORANT PP\n` +
+        `-# ᴀꜰᴋ / ʟᴇᴀᴠᴇ / ꜰᴀᴜx ᴘᴇᴀᴋ ʀᴀɴᴋ ꜱᴀɴᴄᴛɪᴏɴɴᴇꜱ\n` +
+        `-# ᴀ ᴘᴀʀᴛ ᴄᴀ, **NO RULES**\n` +
+        `-# ᴄᴀ ɴᴇ ᴘʟᴀɪʀᴀ ᴘᴀꜱ ᴀ ᴛᴏᴜꜱ, _*ᴍᴀɪꜱ ᴀ ʟᴀ ɢʀᴀɴᴅᴇ ᴍᴀᴊᴏʀɪᴛᴇ*_\n` +
+        `-# ᴘᴀꜱ ᴅᴇ ʟɪᴍɪᴛᴇꜱ ᴀᴜ ɴɪᴠᴇᴀᴜ ᴅᴇ ʟ'ᴇǫᴜɪᴘᴇᴍᴇɴᴛ ᴏᴜ ᴅᴇꜱ ᴅᴇᴄɪʙᴇʟꜱ\n` +
+        `-# ᴏɴ ᴇꜱᴛ ʟᴀ ᴘᴏᴜʀ __ᴄʀɪᴇʀ ᴅᴇ ʀɪʀᴇ__, ᴇᴛ __ʀᴇɴᴛʀᴇʀ ᴅᴇꜱ ᴄʟɪᴘꜱ__`
+      )
+    )
+
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setSpacing(SeparatorSpacingSize.Large)
+    )
+
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `### ʙᴀʀᴇᴍᴇ ᴅᴇꜱ ᴘᴏɪɴᴛꜱ\n` +
+        `<:boost:1488545490189549629> **ᴘᴀʀᴛɪᴇ ɢᴀɢɴᴇᴇ** : ${RR_EMOJIS.WIN_36}${RR_EMOJIS.RR_ROSE} ᴀᴠᴇᴄ ʟᴇ ʙᴏᴏꜱᴛ ᴅᴇ ꜱᴇʀᴠᴇᴜʀ\n` +
+        `<:tag:1497390943928586300> **ᴘᴀʀᴛɪᴇ ɢᴀɢɴᴇᴇ** : ${RR_EMOJIS.WIN_33}${RR_EMOJIS.RR_GOLD} ᴀᴠᴇᴄ ʟᴇ ᴛᴀɢ ᴅᴇ ꜱᴇʀᴠᴇᴜʀ\n` +
+        `<:VPP:1493046369076777110> **ᴘᴀʀᴛɪᴇ ɢᴀɢɴᴇᴇ** : ${RR_EMOJIS.WIN_30}${RR_EMOJIS.RR_GREEN} ᴘᴏᴜʀ ᴜɴ ᴍᴇᴍʙʀᴇ ꜱᴛᴀɴᴅᴀʀᴅ\n` +
+        `<:VPP:1493046369076777110> **ᴘᴀʀᴛɪᴇ ᴘᴇʀᴅᴜᴇ** : ${RR_EMOJIS.LOSS_15}${RR_EMOJIS.RR_RED} ᴘᴏᴜʀ ᴛᴏᴜꜱ ʟᴇꜱ ᴍᴇᴍʙʀᴇꜱ`
+      )
+    )
+
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setSpacing(SeparatorSpacingSize.Large)
+    )
+
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `### ᴇǫᴜɪʟɪʙʀᴀɢᴇ\n` +
+        `-# **ʙᴏᴏᴍʙᴏᴛ ᴇꜱᴛ ᴀᴜᴛᴏᴍᴀᴛɪꜱᴇ ᴘᴏᴜʀ ᴇǫᴜɪʟɪʙʀᴇʀ ɪɴᴛᴇʟʟɪɢᴇᴍᴍᴇɴᴛ**\n` +
+        `-# **ɢʀᴀᴄᴇ ᴀᴜ ᴘᴇᴀᴋ ʀᴀɴᴋ ꜰᴏᴜʀɴɪ ʟᴏʀꜱ ᴅᴇ ʟ'ɪɴꜱᴄʀɪᴘᴛɪᴏɴ**\n` +
+        `-# ꜱɪ ᴠᴏᴜꜱ ᴀᴍᴇʟɪᴏʀᴇᴢ ᴠᴏᴛʀᴇ ʀᴀɴɢ, ᴜᴛɪʟɪꜱᴇᴢ ʟᴇ ʙᴏᴜᴛᴏɴ **RANK UP**`
+      )
+    )
+
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setSpacing(SeparatorSpacingSize.Large)
+    )
+
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `### ᴄʟᴀꜱꜱᴇᴍᴇɴᴛꜱ ᴍᴇɴꜱᴜᴇʟꜱ\n` +
+        `-# <:TopLeaderboard:1465709888729776296> ᴛᴏᴘ ʟᴇᴀᴅᴇʀʙᴏᴀʀᴅ\n` +
+        `-# <:OG:1493378552941252788> ᴛᴏᴘ ᴄʟɪᴘꜱ\n` +
+        `-# ʟᴇꜱ ʀᴇꜱᴜʟᴛᴀᴛꜱ ꜱᴏɴᴛ ᴀɴɴᴏɴᴄᴇꜱ ᴅᴀɴꜱ <#${VALORANT_ACTIVITIES_CHANNEL_ID}>`
+      )
+    );
 }
 
 function buildPersonalizationPanel() {
@@ -8297,7 +8420,7 @@ const commands = [
   { name: 'pp', description: 'Créer une partie personnalisée' },
   { name: 'leaderboard', description: 'Afficher le leaderboard', default_member_permissions: PermissionFlagsBits.Administrator.toString() },
   { name: 'manage', description: 'Gérer les données', default_member_permissions: PermissionFlagsBits.Administrator.toString(), options: [{ name: 'joueur', description: 'Joueur', type: 6, required: true }] },
-  { name: 'onboarding', description: 'Afficher l’onboarding', default_member_permissions: PermissionFlagsBits.Administrator.toString() }
+  { name: 'guide', description: 'Afficher le guide des parties personnalisées', default_member_permissions: PermissionFlagsBits.Administrator.toString() }
 ];
 const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
 rest.put(Routes.applicationGuildCommands(process.env.CLIENT_ID, process.env.GUILD_ID), { body: commands })
@@ -8415,7 +8538,7 @@ if (hasServerTag && !hasRole) {
           new TextDisplayBuilder().setContent(
             `## <:tag:1497390943928586300> TAG DU SERVEUR ACTIVÉ\n` +
             `-# **${member.user.tag}** (<@${member.id}>)\n` +
-            `-# Utilise désormais le tag du serveur et bénéficie du **bonus associé**`
+            `-# Représente désormais notre communauté avec le **tag du serveur**`
           )
         )
         .setThumbnailAccessory(
@@ -8448,7 +8571,7 @@ if (!hasServerTag && hasRole) {
           new TextDisplayBuilder().setContent(
             `## <:tag:1543303374974357695> TAG DU SERVEUR RETIRÉ\n` +
             `-# **${member.user.tag}** (<@${member.id}>)\n` +
-            `-# N'utilise plus le tag du serveur et a perdu le **bonus associé**`
+            `-# N'utilise plus le **tag du serveur**`
           )
         )
         .setThumbnailAccessory(
@@ -8843,7 +8966,7 @@ if (
 )
           );
 
-      const leaderboardWinnerMessage = await sendActivityMessage(guild, {
+      const leaderboardWinnerMessage = await sendValorantActivityMessage(guild, {
   components: [leaderboardWinnerContainer],
   ...(winnerAvatar?.file ? { files: [winnerAvatar.file] } : {}),
   flags: MessageFlags.IsComponentsV2
@@ -8944,8 +9067,8 @@ if (clipWinner && !announcementStatus.clip) {
           )
       );
 
-  const clipWinnerMessage =
-    await sendActivityMessage(
+const clipWinnerMessage =
+    await sendValorantActivityMessage(
       guild,
       {
         components: [
@@ -13007,9 +13130,9 @@ const validDomain = allowedDomains.some(domain =>
     const canManageThisGame = interaction.user.id === BOT_OWNER_ID || isGameOwner;
 
     // ── /onboarding ──
-    if (interaction.isChatInputCommand() && interaction.commandName === 'onboarding') {
+    if (interaction.isChatInputCommand() && interaction.commandName === 'guide') {
   return interaction.reply({
-    components: [buildOnboardingContainer()],
+    components: [buildGuideContainer()],
     files: [
       {
         attachment: path.join(__dirname, 'assets', 'images', 'onboarding.png'),
@@ -13079,7 +13202,7 @@ const rankUpActivityContainer = new ContainerBuilder()
 )
   );
 
-await sendActivityMessage(interaction.guild, {
+await sendValorantActivityMessage(interaction.guild, {
   components: [rankUpActivityContainer],
   ...(avatar.file ? { files: [avatar.file] } : {}),
   flags: MessageFlags.IsComponentsV2
@@ -13546,7 +13669,7 @@ if (interaction.customId === 'organizer_apply_confirm') {
       )
     );
 
-await sendActivityMessage(interaction.guild, {
+await sendValorantActivityMessage(interaction.guild, {
   components: [applicationContainer],
   ...(avatar.file ? { files: [avatar.file] } : {}),
   flags: MessageFlags.IsComponentsV2
@@ -16815,7 +16938,7 @@ if (!hadOGRole && hasOGRole) {
           new TextDisplayBuilder().setContent(
             `## ${BADGES.OG} NOUVEAU MEMBRE OG\n` +
             `-# **${newMember.user.tag}** (<@${newMember.id}>)\n` +
-            `-# A obtenu le statut **OG** en remerciement de sa présence depuis les débuts de **VALORANT PP**`
+            `-# A obtenu le statut **OG** en remerciement de sa fidélité à notre communauté`
           )
         )
 
@@ -16865,7 +16988,7 @@ if (!hadOrganizerRole && hasOrganizerRole) {
         )
     );
 
-  await sendActivityMessage(newMember.guild, {
+await sendValorantActivityMessage(newMember.guild, {
     components: [organizerAddedContainer],
     ...(avatar.file ? { files: [avatar.file] } : {}),
     flags: MessageFlags.IsComponentsV2
@@ -16897,8 +17020,7 @@ if (hadOrganizerRole && !hasOrganizerRole) {
           )
         )
     );
-
-  await sendActivityMessage(newMember.guild, {
+await sendValorantActivityMessage(newMember.guild, {
     components: [organizerRemovedContainer],
     ...(avatar.file ? { files: [avatar.file] } : {}),
     flags: MessageFlags.IsComponentsV2
@@ -16923,7 +17045,7 @@ if (!wasBooster && isBooster) {
           new TextDisplayBuilder().setContent(
             `## <:Bonus20:1492125876437913641> NOUVEAU BOOST\n` +
             `-# **${newMember.user.tag}** (<@${newMember.id}>)\n` +
-            `-# A boosté le serveur et bénéficie désormais du **bonus associé**`
+            `-# Soutient désormais notre communauté en **boostant le serveur**`
           )
         )
         .setThumbnailAccessory(
@@ -16954,7 +17076,7 @@ if (wasBooster && !isBooster) {
           new TextDisplayBuilder().setContent(
             `## <:Bonus20:1543305540594045068> BOOST EXPIRÉ\n` +
             `-# **${newMember.user.tag}** (<@${newMember.id}>)\n` +
-            `-# Ne booste plus le serveur et a perdu le **bonus associé**`
+            `-# Son **boost du serveur** a expiré`
           )
         )
         .setThumbnailAccessory(
