@@ -1,4 +1,5 @@
 require('dotenv').config();
+const sharp = require('sharp');
 const fs = require('fs');
 const path = require('path'); // ← mettre path avant son utilisation
 const cheerio = require('cheerio/slim');
@@ -2038,7 +2039,150 @@ async function getLetterboxdMovieDetails(film) {
     include_video_language: 'fr,en'
   });
 }
+// ============================================================
+// LETTERBOXD — BANDEAU DE DISTRIBUTION
+// ============================================================
 
+async function buildLetterboxdCastBanner(cast) {
+  const width = 900;
+  const height = 370;
+
+  const portraitWidth = 290;
+  const portraitHeight = 290;
+  const gap = 15;
+
+  const escapeXml = value =>
+    String(value || '').replace(/[<>&"']/g, char => ({
+      '<': '&lt;',
+      '>': '&gt;',
+      '&': '&amp;',
+      '"': '&quot;',
+      "'": '&apos;'
+    }[char]));
+
+  const shorten = (value, max) => {
+    const text = String(value || '');
+
+    return text.length > max
+      ? text.slice(0, max - 1) + '…'
+      : text;
+  };
+
+  const layers = [];
+
+  const actors = cast.slice(0, 3);
+
+  const totalWidth =
+    actors.length * portraitWidth +
+    (actors.length - 1) * gap;
+
+  const startX = Math.floor(
+    (width - totalWidth) / 2
+  );
+
+  for (let i = 0; i < actors.length; i++) {
+    const actor = actors[i];
+
+    const left =
+      startX + i * (portraitWidth + gap);
+
+    let portrait;
+
+    if (actor.profile_path) {
+      try {
+        const response = await fetch(
+          `${LETTERBOXD_CONFIG.tmdbImageUrl}/w342${actor.profile_path}`,
+          {
+            signal: AbortSignal.timeout(10000)
+          }
+        );
+
+        if (!response.ok) {
+          throw new Error('Portrait indisponible');
+        }
+
+        portrait = await sharp(
+          Buffer.from(await response.arrayBuffer())
+        )
+          .resize(portraitWidth, portraitHeight, {
+            fit: 'cover',
+            position: 'attention'
+          })
+          .png()
+          .toBuffer();
+
+      } catch (error) {
+        console.warn(
+          '[LETTERBOXD] Portrait indisponible :',
+          actor.name
+        );
+      }
+    }
+
+    if (!portrait) {
+      portrait = await sharp({
+        create: {
+          width: portraitWidth,
+          height: portraitHeight,
+          channels: 4,
+          background: '#36393f'
+        }
+      }).png().toBuffer();
+    }
+
+    layers.push({
+      input: portrait,
+      left,
+      top: 0
+    });
+
+    const label = Buffer.from(`
+      <svg width="${portraitWidth}" height="80">
+        <text
+          x="${portraitWidth / 2}"
+          y="32"
+          text-anchor="middle"
+          font-family="sans-serif"
+          font-size="23"
+          font-weight="bold"
+          fill="#ffffff"
+        >${escapeXml(shorten(actor.name, 23))}</text>
+
+        <text
+          x="${portraitWidth / 2}"
+          y="60"
+          text-anchor="middle"
+          font-family="sans-serif"
+          font-size="19"
+          fill="#b5bac1"
+        >${escapeXml(shorten(actor.character, 26))}</text>
+      </svg>
+    `);
+
+    layers.push({
+      input: label,
+      left,
+      top: portraitHeight
+    });
+  }
+
+  return sharp({
+    create: {
+      width,
+      height,
+      channels: 4,
+      background: {
+        r: 0,
+        g: 0,
+        b: 0,
+        alpha: 0
+      }
+    }
+  })
+    .composite(layers)
+    .png()
+    .toBuffer();
+}
 async function buildLetterboxdTestResult(
   guild,
   film,
@@ -2073,9 +2217,21 @@ async function buildLetterboxdTestResult(
     .map(genre => genre.name)
     .join(' · ') || 'Non renseigné';
 
-  const countries = (movie.production_countries || [])
-    .map(country => country.name)
-    .join(', ') || 'Non renseigné';
+  const countryNames = new Intl.DisplayNames(
+  ['fr'],
+  { type: 'region' }
+);
+
+const countries = (movie.production_countries || [])
+  .map(country => {
+    try {
+      return countryNames.of(country.iso_3166_1)
+        || country.name;
+    } catch {
+      return country.name;
+    }
+  })
+  .join(', ') || 'Non renseigné';
 
   const duration = movie.runtime
     ? `${Math.floor(movie.runtime / 60)} h ${String(
@@ -2142,7 +2298,7 @@ async function buildLetterboxdTestResult(
 ].filter(Boolean).join(' · ');
 
 const information = [
-  `**${directors}**`,
+  `Réalisé par **${directors}**`,
   `★ **${rating}** — TMDB`,
   `${duration} · ${countries}`,
   genres,
@@ -2173,6 +2329,8 @@ const information = [
       .slice(0, 2500)
   );
 
+  const files = [];
+
 // DISTRIBUTION
 
 const cast = (movie.credits?.cast || [])
@@ -2181,32 +2339,41 @@ const cast = (movie.credits?.cast || [])
 if (cast.length) {
   container.addSeparatorComponents(separator());
 
-  addText(
-    '## Distribution\n' +
-    cast.map(actor =>
-      `**${actor.name}**` +
-      (actor.character ? ` — ${actor.character}` : '')
-    ).join('\n')
-  );
+  addText('## Distribution');
 
-  const portraits = cast
-    .filter(actor => actor.profile_path)
-    .map(actor =>
-      new MediaGalleryItemBuilder()
-        .setURL(image(actor.profile_path, 'w185'))
-        .setDescription(
-          `${actor.name} — ${actor.character || ''}`
-        )
+  try {
+    const banner = await buildLetterboxdCastBanner(cast);
+
+    files.push({
+      attachment: banner,
+      name: 'letterboxd-cast.png'
+    });
+
+    container.addMediaGalleryComponents(
+      new MediaGalleryBuilder().addItems(
+        new MediaGalleryItemBuilder()
+          .setURL('attachment://letterboxd-cast.png')
+          .setDescription(
+            cast.map(actor =>
+              `${actor.name} — ${actor.character || ''}`
+            ).join(' | ').slice(0, 1024)
+          )
+      )
     );
 
-  if (portraits.length) {
-    container.addMediaGalleryComponents(
-      new MediaGalleryBuilder()
-        .addItems(...portraits)
+  } catch (error) {
+    console.error(
+      '[LETTERBOXD] Erreur bandeau distribution :',
+      error
+    );
+
+    addText(
+      cast.map(actor =>
+        `**${actor.name}** — ${actor.character || ''}`
+      ).join('\n')
     );
   }
 }
-
 
 // PLATEFORMES DE VISIONNAGE
 
@@ -2339,7 +2506,7 @@ addText(
     '-# Disponibilités fournies par JustWatch.'
   );
 
-  return container;
+  return { container, files };
 }
 
 const WATCH_CATEGORY_ID = '1569389053852520658';
@@ -9800,7 +9967,7 @@ if (
 
     const film = pickRandomLetterboxdFilm(films);
 
-    const container = await buildLetterboxdTestResult(
+    const { container, files } = await buildLetterboxdTestResult(
       interaction.guild,
       film,
       source,
@@ -9809,6 +9976,7 @@ if (
 
     return interaction.editReply({
       components: [container],
+      files,
       flags: MessageFlags.IsComponentsV2,
       allowedMentions: { parse: [] }
     });
