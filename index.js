@@ -1714,7 +1714,8 @@ function buildLetterboxdMainPanel(guild) {
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         '## Les 500 meilleurs films\n' +
-        'Découvre aléatoirement un film parmi les 500 œuvres les mieux notées par la communauté Letterboxd.'
+        'Découvre aléatoirement un film parmi les 500 œuvres les mieux notées par la communauté Letterboxd.\n' +
+'-# Les films déjà visionnés sont automatiquement exclus si ton profil est enregistré.'
       )
     )
 
@@ -1736,8 +1737,8 @@ function buildLetterboxdMainPanel(guild) {
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
         '## Ta watchlist personnelle\n' +
-        'Renseigne ton pseudo Letterboxd et laisse le hasard sélectionner un film parmi ceux que tu souhaites regarder.\n' +
-        '-# Ta watchlist doit être accessible publiquement.'
+        'Laisse le hasard sélectionner un film parmi ceux que tu souhaites regarder.\n' +
+'-# Ta watchlist doit être publique. Enregistre ton profil pour accéder directement à tes films.'
       )
     )
 
@@ -1836,6 +1837,68 @@ async function publishLetterboxdPanel(guild) {
 
 const letterboxdListCache = new Map();
 const letterboxdPendingRequests = new Map();
+const letterboxdDrawSessions = new Map();
+
+const letterboxdProfileSchema = new mongoose.Schema({
+  guildId: {
+    type: String,
+    required: true
+  },
+  userId: {
+    type: String,
+    required: true
+  },
+  username: {
+    type: String,
+    required: true
+  }
+}, { timestamps: true });
+
+letterboxdProfileSchema.index(
+  { guildId: 1, userId: 1 },
+  { unique: true }
+);
+
+const LetterboxdProfile =
+  mongoose.models.LetterboxdProfile ||
+  mongoose.model(
+    'LetterboxdProfile',
+    letterboxdProfileSchema
+  );
+
+const letterboxdSelectionSchema = new mongoose.Schema({
+  guildId: { type: String, required: true },
+  userId: { type: String, required: true },
+  drawId: { type: String, required: true, unique: true },
+
+  film: {
+    type: mongoose.Schema.Types.Mixed,
+    required: true
+  },
+
+  source: String,
+  total: Number,
+  messageId: String,
+  channelId: String,
+
+  selectedAt: {
+    type: Date,
+    default: Date.now
+  }
+});
+
+letterboxdSelectionSchema.index({
+  guildId: 1,
+  userId: 1,
+  selectedAt: -1
+});
+
+const LetterboxdSelection =
+  mongoose.models.LetterboxdSelection ||
+  mongoose.model(
+    'LetterboxdSelection',
+    letterboxdSelectionSchema
+  );
 
 async function fetchLetterboxdPage(url) {
   const response = await fetch(url, {
@@ -1930,11 +1993,11 @@ async function fetchLetterboxdList(baseUrl, limit = Infinity) {
 
     const result = [...films.values()].slice(0, limit);
 
-    if (!result.length) {
-      throw new Error(
-        'Aucun film récupéré depuis Letterboxd.'
-      );
-    }
+if (!result.length && !baseUrl.endsWith('/films/')) {
+  throw new Error(
+    'Aucun film récupéré depuis Letterboxd.'
+  );
+}
 
     if (limit === 500 && result.length !== 500) {
       throw new Error(
@@ -1983,6 +2046,47 @@ async function getLetterboxdWatchlist(username) {
   );
 }
 
+async function getLetterboxdWatchedFilms(username) {
+  const pseudo = username.trim().toLowerCase();
+
+  if (!/^[a-z0-9_]{1,30}$/.test(pseudo)) {
+    throw new Error('Pseudo Letterboxd invalide.');
+  }
+
+  return fetchLetterboxdList(
+    `https://letterboxd.com/${pseudo}/films/`
+  );
+}
+
+async function excludeLetterboxdWatchedFilms(
+  films,
+  username
+) {
+  if (!username) {
+    return films;
+  }
+
+  const watchedFilms =
+    await getLetterboxdWatchedFilms(username);
+
+  const watchedSlugs = new Set(
+    watchedFilms.map(film => film.slug)
+  );
+
+  const filteredFilms = films.filter(
+    film => !watchedSlugs.has(film.slug)
+  );
+
+  console.log(
+    `[LETTERBOXD] ${username} — ` +
+    `${watchedSlugs.size} films visionnés — ` +
+    `${films.length - filteredFilms.length} films exclus — ` +
+    `${filteredFilms.length} films disponibles`
+  );
+
+  return filteredFilms;
+}
+
 function pickRandomLetterboxdFilm(films) {
   if (!films.length) {
     throw new Error('Aucun film disponible.');
@@ -1991,6 +2095,98 @@ function pickRandomLetterboxdFilm(films) {
   return films[
     Math.floor(Math.random() * films.length)
   ];
+}
+
+async function buildLetterboxdProfilePanel(guild, userId) {
+  const profile = await LetterboxdProfile.findOne({
+    guildId: guild.id,
+    userId
+  }).lean();
+
+  const emoji =
+    guild.emojis.cache
+      .get(LETTERBOXD_CONFIG.emojiId)
+      ?.toString() || '🎬';
+
+  const container = new ContainerBuilder();
+
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(
+      `# ${emoji} Mon profil Letterboxd\n` +
+      '-# Gère ton compte Letterboxd et retrouve automatiquement ta watchlist lors de tes prochains tirages.'
+    )
+  );
+
+  container.addSeparatorComponents(
+    new SeparatorBuilder()
+      .setDivider(true)
+      .setSpacing(SeparatorSpacingSize.Small)
+  );
+
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(
+      profile
+        ? `**Compte enregistré**\n` +
+          `-# 🟢 [${profile.username}](https://letterboxd.com/${profile.username}/)`
+        : '**Aucun compte enregistré**\n' +
+          '-# Renseigne ton pseudo Letterboxd pour accéder directement à ta watchlist.'
+    )
+  );
+
+  const buttons = [
+    new ButtonBuilder()
+      .setCustomId('letterboxd_profile_edit')
+      .setLabel(
+        profile
+          ? 'Modifier mon pseudo'
+          : 'Associer mon compte'
+      )
+      .setStyle(ButtonStyle.Secondary)
+  ];
+
+  if (profile) {
+    buttons.push(
+      new ButtonBuilder()
+        .setLabel('Voir mon profil')
+        .setStyle(ButtonStyle.Link)
+        .setURL(
+          `https://letterboxd.com/${profile.username}/`
+        ),
+
+      new ButtonBuilder()
+        .setCustomId('letterboxd_profile_unlink')
+        .setLabel('Dissocier')
+        .setStyle(ButtonStyle.Secondary)
+    );
+  }
+
+  container.addActionRowComponents(
+    new ActionRowBuilder().addComponents(...buttons)
+  );
+
+  return container;
+}
+
+function buildLetterboxdProfileModal(username = '') {
+  const input = new TextInputBuilder()
+    .setCustomId('letterboxd_username')
+    .setLabel('Ton pseudo Letterboxd')
+    .setPlaceholder('Exemple : jegouzz')
+    .setStyle(TextInputStyle.Short)
+    .setMinLength(1)
+    .setMaxLength(30)
+    .setRequired(true);
+
+  if (username) {
+    input.setValue(username);
+  }
+
+  return new ModalBuilder()
+    .setCustomId('letterboxd_profile_modal')
+    .setTitle('Mon profil Letterboxd')
+    .addComponents(
+      new ActionRowBuilder().addComponents(input)
+    );
 }
 
 function buildLetterboxdUsernameModal() {
@@ -2158,6 +2354,21 @@ const renderLabel = async (
 
   if (!content) return null;
 
+  const isAsian = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Hangul}]/u.test(content);
+
+const selectedFontFile = isAsian
+  ? path.join(
+      __dirname,
+      'assets',
+      'fonts',
+      'NotoSansCJKjp-Regular.otf'
+    )
+  : fontFile;
+
+const selectedFontFamily = isAsian
+  ? 'Noto Sans CJK JP'
+  : 'DejaVu Sans';
+
   return sharp({
     text: {
       text: `<span foreground="${color}">` +
@@ -2165,8 +2376,8 @@ const renderLabel = async (
         escapeXml(content) +
         (bold ? '</b>' : '') +
         '</span>',
-      font: `DejaVu Sans ${fontSize}`,
-      fontfile: fontFile,
+      font: `${selectedFontFamily} ${fontSize}`,
+fontfile: selectedFontFile,
       width: portraitWidth - 16,
       align: 'centre',
       dpi: 72,
@@ -2269,11 +2480,133 @@ height: 65,
     .toBuffer()
 );
 }
+
+async function buildLetterboxdHistoryPanel(
+  guild,
+  userId,
+  page = 0
+) {
+  const pageSize = 10;
+
+  const filter = {
+    guildId: guild.id,
+    userId
+  };
+
+  const total = await LetterboxdSelection.countDocuments(
+    filter
+  );
+
+  const totalPages = Math.max(
+    1,
+    Math.ceil(total / pageSize)
+  );
+
+  page = Math.max(
+    0,
+    Math.min(page, totalPages - 1)
+  );
+
+  const selections = await LetterboxdSelection
+    .find(filter)
+    .sort({ selectedAt: -1, _id: -1 })
+    .skip(page * pageSize)
+    .limit(pageSize)
+    .lean();
+
+  const emoji =
+    guild.emojis.cache
+      .get(LETTERBOXD_CONFIG.emojiId)
+      ?.toString() || '🎬';
+
+  const container = new ContainerBuilder();
+
+  const addText = content =>
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(content)
+    );
+
+  const separator = () =>
+    container.addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    );
+
+  addText(
+    `# ${emoji} Mon historique personnel\n` +
+    `-# ${total} film${total > 1 ? 's' : ''} sélectionné${total > 1 ? 's' : ''}`
+  );
+
+  separator();
+
+  if (!selections.length) {
+    addText(
+      'Tu n’as encore sélectionné aucun film.\n' +
+      '-# Lance une roulette pour commencer ton historique.'
+    );
+
+    return container;
+  }
+
+  for (const selection of selections) {
+    const timestamp = Math.floor(
+      new Date(selection.selectedAt).getTime() / 1000
+    );
+
+    const title = String(
+      selection.film.title || selection.film.slug
+    )
+      .replace(/[\r\n]/g, ' ')
+      .replace(/([\\[\]*_`~])/g, '\\$1')
+      .slice(0, 150);
+
+    const publicationLink = selection.messageId
+      ? ` · [Voir la sélection](https://discord.com/channels/${guild.id}/${selection.channelId}/${selection.messageId})`
+      : '';
+
+    addText(
+      `**[${title}](${selection.film.url})**\n` +
+      `-# <t:${timestamp}:D> · ${selection.source}` +
+      publicationLink
+    );
+  }
+
+  separator();
+
+  addText(
+    `-# Page ${page + 1}/${totalPages}`
+  );
+
+  container.addActionRowComponents(
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId(
+          `letterboxd_history_page_${Math.max(0, page - 1)}`
+        )
+        .setLabel('Précédent')
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(page === 0),
+
+      new ButtonBuilder()
+        .setCustomId(
+          `letterboxd_history_page_${page + 1}`
+        )
+        .setLabel('Suivant')
+        .setStyle(ButtonStyle.Secondary)
+        .setDisabled(page >= totalPages - 1)
+    )
+  );
+
+  return container;
+}
+
 async function buildLetterboxdTestResult(
   guild,
   film,
   source,
-  total
+  total,
+  selectedBy = null
 ) {
   const {
     SectionBuilder,
@@ -2563,41 +2896,43 @@ addText(
 
   // BANDE-ANNONCE
 
-  const trailers = (movie.videos?.results || [])
-    .filter(video =>
-      video.site === 'YouTube' &&
-      video.type === 'Trailer'
-    );
+const buttons = [
+  new ButtonBuilder()
+    .setLabel('Page Letterboxd')
+    .setStyle(ButtonStyle.Link)
+    .setURL(film.url)
+];
 
-  const trailer =
-    trailers.find(v => v.iso_639_1 === 'fr' && v.official) ||
-    trailers.find(v => v.iso_639_1 === 'fr') ||
-    trailers.find(v => v.official) ||
-    trailers[0];
-
-
-
-  // BOUTONS
-
-  container.addSeparatorComponents(separator());
-
-  const buttons = [
+if (trailer) {
+  buttons.push(
     new ButtonBuilder()
-      .setLabel('Accéder à la page Letterboxd')
+      .setLabel('Bande-annonce')
       .setStyle(ButtonStyle.Link)
-      .setURL(film.url)
-  ];
+      .setURL(
+        `https://www.youtube.com/watch?v=${trailer.key}`
+      )
+  );
+}
 
-  if (trailer) {
-    buttons.push(
-      new ButtonBuilder()
-        .setLabel('Voir la bande-annonce')
-        .setStyle(ButtonStyle.Link)
-        .setURL(
-          `https://www.youtube.com/watch?v=${trailer.key}`
-        )
-    );
-  }
+if (!selectedBy) {
+  buttons.push(
+    new ButtonBuilder()
+      .setCustomId('letterboxd_select')
+      .setLabel('Sélectionner')
+      .setStyle(ButtonStyle.Secondary),
+
+    new ButtonBuilder()
+      .setCustomId('letterboxd_reroll')
+      .setLabel('Relancer')
+      .setStyle(ButtonStyle.Secondary)
+  );
+} else {
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(
+      `-# Film sélectionné par <@${selectedBy}>`
+    )
+  );
+}
 
 
 addText(
@@ -10029,19 +10364,33 @@ client.on('interactionCreate', async (interaction) => {
 // LETTERBOXD — INTERACTIONS DISCORD
 // ============================================================
 
+let savedLetterboxdUsername = null;
+
 if (
   interaction.isButton() &&
   interaction.customId === 'letterboxd_watchlist'
 ) {
-  return interaction.showModal(
-    buildLetterboxdUsernameModal()
-  );
+  const profile = await LetterboxdProfile.findOne({
+    guildId: interaction.guildId,
+    userId: interaction.user.id
+  }).lean();
+
+  if (!profile) {
+    return interaction.showModal(
+      buildLetterboxdUsernameModal()
+    );
+  }
+
+  savedLetterboxdUsername = profile.username;
 }
 
 if (
   (
     interaction.isButton() &&
-    interaction.customId === 'letterboxd_top500'
+    (
+      interaction.customId === 'letterboxd_top500' ||
+      interaction.customId === 'letterboxd_watchlist'
+    )
   ) ||
   (
     interaction.isModalSubmit() &&
@@ -10053,25 +10402,64 @@ if (
   });
 
   try {
-    let films;
-    let source;
+let films;
+let source;
+let filterUsername = null;
 
-    if (interaction.isModalSubmit()) {
-      const username =
-        interaction.fields
-          .getTextInputValue('letterboxd_username')
-          .trim()
-          .toLowerCase();
+    if (
+  interaction.isModalSubmit() ||
+  savedLetterboxdUsername
+) {
+  const username = savedLetterboxdUsername ||
+    interaction.fields
+      .getTextInputValue('letterboxd_username')
+      .trim()
+      .toLowerCase();
 
       films = await getLetterboxdWatchlist(username);
-      source = `Watchlist de ${username}`;
+source = `Watchlist de ${username}`;
+filterUsername = username;
 
     } else {
       films = await getLetterboxdTop500();
-      source = 'Top 500 Letterboxd';
+source = 'Top 500 Letterboxd';
+
+const profile = await LetterboxdProfile.findOne({
+  guildId: interaction.guildId,
+  userId: interaction.user.id
+}).lean();
+
+filterUsername = profile?.username || null;
     }
 
-    const film = pickRandomLetterboxdFilm(films);
+    if (filterUsername) {
+  try {
+    films = await excludeLetterboxdWatchedFilms(
+      films,
+      filterUsername
+    );
+  } catch (error) {
+    console.error(
+      '[LETTERBOXD] Erreur filtrage des films vus :',
+      error
+    );
+
+    return interaction.editReply({
+      content:
+        'Impossible de récupérer tes films déjà visionnés. ' +
+        'Vérifie ton profil Letterboxd ou réessaie plus tard.'
+    });
+  }
+}
+
+if (!films.length) {
+  return interaction.editReply({
+    content:
+      'Aucun film disponible. Tu as peut-être déjà visionné tous les films de cette liste.'
+  });
+}
+
+const film = pickRandomLetterboxdFilm(films);
 
     const { container, files } = await buildLetterboxdTestResult(
       interaction.guild,
@@ -10080,12 +10468,32 @@ if (
       films.length
     );
 
-    return interaction.editReply({
-      components: [container],
-      files,
-      flags: MessageFlags.IsComponentsV2,
-      allowedMentions: { parse: [] }
-    });
+const message = await interaction.editReply({
+  components: [container],
+  files,
+  flags: MessageFlags.IsComponentsV2,
+  allowedMentions: { parse: [] }
+});
+
+const session = {
+  userId: interaction.user.id,
+  guildId: interaction.guildId,
+  films,
+  source,
+  film,
+  drawnSlugs: new Set([film.slug]),
+  busy: false
+};
+
+letterboxdDrawSessions.set(message.id, session);
+
+setTimeout(() => {
+  if (letterboxdDrawSessions.get(message.id) === session) {
+    letterboxdDrawSessions.delete(message.id);
+  }
+}, 60 * 60 * 1000).unref();
+
+return;
 
   } catch (error) {
     console.error(
@@ -10099,6 +10507,395 @@ if (
         'Vérifie ton pseudo si tu utilises une watchlist.'
     });
   }
+}
+
+if (
+  interaction.isButton() &&
+  interaction.customId === 'letterboxd_select'
+) {
+  const drawId = interaction.message.id;
+  const session = letterboxdDrawSessions.get(drawId);
+
+  if (
+    !session ||
+    session.userId !== interaction.user.id ||
+    session.guildId !== interaction.guildId
+  ) {
+    return interaction.reply({
+      content: 'Ce tirage a expiré. Lance une nouvelle roulette.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  if (session.busy) {
+    return interaction.deferUpdate();
+  }
+
+  session.busy = true;
+
+  let selection = null;
+  let publishedMessage = null;
+
+  try {
+    await interaction.deferUpdate();
+
+    const existing = await LetterboxdSelection.findOne({
+      drawId
+    });
+
+    if (existing) {
+      return interaction.followUp({
+        content: 'Ce tirage a déjà été sélectionné.',
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    const channel = await interaction.guild.channels.fetch(
+      LETTERBOXD_CONFIG.historyChannelId
+    );
+
+    if (!channel?.isTextBased()) {
+      throw new Error('Salon sélections introuvable.');
+    }
+
+    const { container, files } =
+      await buildLetterboxdTestResult(
+        interaction.guild,
+        session.film,
+        session.source,
+        session.films.length,
+        interaction.user.id
+      );
+
+    selection = await LetterboxdSelection.create({
+      guildId: interaction.guildId,
+      userId: interaction.user.id,
+      drawId,
+      film: session.film,
+      source: session.source,
+      total: session.films.length,
+      channelId: channel.id
+    });
+
+    publishedMessage = await channel.send({
+      components: [container],
+      files,
+      flags: MessageFlags.IsComponentsV2,
+      allowedMentions: { parse: [] }
+    });
+
+    selection.messageId = publishedMessage.id;
+    await selection.save();
+
+    letterboxdDrawSessions.delete(drawId);
+
+    await interaction.editReply({
+      components: [
+        new ContainerBuilder()
+          .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+              '# Film sélectionné\n' +
+              `Ton film a été enregistré dans ton historique personnel et publié dans <#${channel.id}>.`
+            )
+          )
+          .addActionRowComponents(
+            new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setLabel('Voir ma sélection')
+                .setStyle(ButtonStyle.Link)
+                .setURL(publishedMessage.url)
+            )
+          )
+      ],
+      attachments: [],
+      allowedMentions: { parse: [] }
+    }).catch(console.error);
+
+  } catch (error) {
+    console.error(
+      '[LETTERBOXD] Erreur de sélection :',
+      error
+    );
+
+    if (selection && !publishedMessage) {
+      await LetterboxdSelection.deleteOne({
+        _id: selection._id
+      }).catch(console.error);
+    }
+
+    if (publishedMessage) {
+      letterboxdDrawSessions.delete(drawId);
+    }
+
+    await interaction.followUp({
+      content: publishedMessage
+        ? 'Film publié, mais une erreur est survenue pendant la finalisation.'
+        : 'Impossible de sélectionner ce film. Réessaie.',
+      flags: MessageFlags.Ephemeral
+    }).catch(() => {});
+
+  } finally {
+    session.busy = false;
+  }
+
+  return;
+}
+
+if (
+  interaction.isButton() &&
+  interaction.customId === 'letterboxd_reroll'
+) {
+  const session = letterboxdDrawSessions.get(
+    interaction.message.id
+  );
+
+  if (
+    !session ||
+    session.userId !== interaction.user.id ||
+    session.guildId !== interaction.guildId
+  ) {
+    return interaction.reply({
+      content: 'Ce tirage a expiré. Lance une nouvelle roulette.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  if (session.busy) {
+    return interaction.deferUpdate();
+  }
+
+  const remainingFilms = session.films.filter(
+    film => !session.drawnSlugs.has(film.slug)
+  );
+
+  if (!remainingFilms.length) {
+    return interaction.reply({
+      content: 'Tous les films de cette liste ont déjà été proposés.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  session.busy = true;
+
+  try {
+    await interaction.deferUpdate();
+
+    const film = pickRandomLetterboxdFilm(
+      remainingFilms
+    );
+
+    const { container, files } =
+      await buildLetterboxdTestResult(
+        interaction.guild,
+        film,
+        session.source,
+        session.films.length
+      );
+
+    await interaction.editReply({
+      components: [container],
+      attachments: [],
+      files,
+      allowedMentions: { parse: [] }
+    });
+
+    session.film = film;
+    session.drawnSlugs.add(film.slug);
+
+  } catch (error) {
+    console.error(
+      '[LETTERBOXD] Erreur de relance :',
+      error
+    );
+
+    if (interaction.deferred || interaction.replied) {
+      await interaction.followUp({
+        content: 'Impossible de relancer le tirage. Réessaie.',
+        flags: MessageFlags.Ephemeral
+      }).catch(() => {});
+    }
+
+  } finally {
+    session.busy = false;
+  }
+
+  return;
+}
+
+if (
+  interaction.isButton() &&
+  interaction.customId === 'letterboxd_history'
+) {
+  await interaction.deferReply({
+    flags: MessageFlags.Ephemeral
+  });
+
+  const container =
+    await buildLetterboxdHistoryPanel(
+      interaction.guild,
+      interaction.user.id
+    );
+
+  return interaction.editReply({
+    components: [container],
+    flags: MessageFlags.IsComponentsV2,
+    allowedMentions: { parse: [] }
+  });
+}
+
+if (
+  interaction.isButton() &&
+  /^letterboxd_history_page_\d+$/.test(
+    interaction.customId
+  )
+) {
+  await interaction.deferUpdate();
+
+  const page = Number(
+    interaction.customId.split('_').pop()
+  );
+
+  const container =
+    await buildLetterboxdHistoryPanel(
+      interaction.guild,
+      interaction.user.id,
+      page
+    );
+
+  return interaction.editReply({
+    components: [container],
+    allowedMentions: { parse: [] }
+  });
+}
+
+// OUVRIR MON PROFIL
+
+if (
+  interaction.isButton() &&
+  interaction.customId === 'letterboxd_profile'
+) {
+  await interaction.deferReply({
+    flags: MessageFlags.Ephemeral
+  });
+
+  const container = await buildLetterboxdProfilePanel(
+    interaction.guild,
+    interaction.user.id
+  );
+
+  return interaction.editReply({
+    components: [container],
+    flags: MessageFlags.IsComponentsV2,
+    allowedMentions: { parse: [] }
+  });
+}
+
+
+// MODIFIER MON PROFIL
+
+if (
+  interaction.isButton() &&
+  interaction.customId === 'letterboxd_profile_edit'
+) {
+  const profile = await LetterboxdProfile.findOne({
+    guildId: interaction.guildId,
+    userId: interaction.user.id
+  }).lean();
+
+  return interaction.showModal(
+    buildLetterboxdProfileModal(
+      profile?.username || ''
+    )
+  );
+}
+
+
+// ENREGISTRER MON PROFIL
+
+if (
+  interaction.isModalSubmit() &&
+  interaction.customId === 'letterboxd_profile_modal'
+) {
+  await interaction.deferUpdate();
+
+  const username = interaction.fields
+    .getTextInputValue('letterboxd_username')
+    .trim()
+    .toLowerCase();
+
+  if (!/^[a-z0-9_]{1,30}$/.test(username)) {
+    return interaction.followUp({
+      content: 'Ce pseudo Letterboxd est invalide.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  try {
+    await fetchLetterboxdPage(
+      `https://letterboxd.com/${username}/`
+    );
+
+    await LetterboxdProfile.findOneAndUpdate(
+      {
+        guildId: interaction.guildId,
+        userId: interaction.user.id
+      },
+      {
+        $set: { username }
+      },
+      {
+        upsert: true,
+        new: true
+      }
+    );
+
+    const container = await buildLetterboxdProfilePanel(
+      interaction.guild,
+      interaction.user.id
+    );
+
+    return interaction.editReply({
+      components: [container],
+      allowedMentions: { parse: [] }
+    });
+
+  } catch (error) {
+    console.error(
+      '[LETTERBOXD] Erreur profil :',
+      error
+    );
+
+    return interaction.followUp({
+      content:
+        'Impossible de vérifier ce profil Letterboxd. Vérifie ton pseudo ou réessaie plus tard.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+}
+
+
+// DISSOCIER MON PROFIL
+
+if (
+  interaction.isButton() &&
+  interaction.customId === 'letterboxd_profile_unlink'
+) {
+  await interaction.deferUpdate();
+
+  await LetterboxdProfile.deleteOne({
+    guildId: interaction.guildId,
+    userId: interaction.user.id
+  });
+
+  const container = await buildLetterboxdProfilePanel(
+    interaction.guild,
+    interaction.user.id
+  );
+
+  return interaction.editReply({
+    components: [container],
+    allowedMentions: { parse: [] }
+  });
 }
 
 if (
