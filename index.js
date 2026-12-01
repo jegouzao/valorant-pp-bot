@@ -521,6 +521,38 @@ const COMMUNITY_CATEGORY_ID = '1462477754208616750';
 const ROLE_VERIFIE = '1461354176931041312';
 const ROLE_JOUEUR_PP = '1577333238484172911';
 const ROLE_VALORANT = '1577334917870780496';
+const PERSONALIZATION_CONFIG = {
+  channelId: '1577342862025040043',
+
+  interests: [
+    {
+      roleId: ROLE_VALORANT,
+      label: 'VALORANT',
+      emoji: '🎮',
+      description: 'Parties personnalisées, classement et clips'
+    },
+    {
+      roleId: '1577342626917781534',
+      label: 'Septième Art',
+      emoji: '🎬',
+      description: 'Cinéma, Letterboxd et watchparties'
+    },
+    {
+      roleId: '1577342639097909300',
+      label: 'Bons plans',
+      emoji: '💸',
+      description: 'Offres, parrainages et aides publiques'
+    },
+    {
+      roleId: '1577342641597714532',
+      label: 'Surveillance',
+      emoji: '🔎',
+      description: 'Surveillance des annonces en ligne'
+    }
+  ]
+};
+
+const personalizationLocks = new Set();
 const AUTO_CREATE_VC_ID = '1479547523201896490'; // ← mets ici l'id du vocal "créer"
 const TEMP_VOCAL_CATEGORY_ID = '1479549016466395217';
 const WELCOME_CHANNEL_ID = '1474066060528451743';
@@ -1330,7 +1362,161 @@ function buildSimpleContainer(content, accentColor = EMBED_COLOR) {
 
 
 
+// ============================================================
+// PERSONNALISATION DU SERVEUR
+// ============================================================
 
+function buildPersonalizationPanel() {
+  const container = new ContainerBuilder()
+    .setAccentColor(EMBED_COLOR)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '# Personnalise ton expérience\n' +
+        '-# Sélectionne les espaces qui t’intéressent et adapte le serveur à tes préférences.'
+      )
+    );
+
+  for (const interest of PERSONALIZATION_CONFIG.interests) {
+    container
+      .addSeparatorComponents(
+        new SeparatorBuilder()
+          .setDivider(true)
+          .setSpacing(SeparatorSpacingSize.Small)
+      )
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `## ${interest.emoji} ${interest.label}\n` +
+          `-# ${interest.description}`
+        )
+      );
+  }
+
+  return container
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('personalization_open')
+          .setLabel('Modifier mes préférences')
+          .setStyle(ButtonStyle.Secondary)
+      )
+    );
+}
+
+function buildPersonalizationMenu(member) {
+  const menu = new StringSelectMenuBuilder()
+    .setCustomId('personalization_select')
+    .setPlaceholder('Sélectionne tes centres d’intérêt')
+    .setMinValues(0)
+    .setMaxValues(PERSONALIZATION_CONFIG.interests.length)
+    .addOptions(
+      PERSONALIZATION_CONFIG.interests.map(interest => ({
+        label: interest.label,
+        value: interest.roleId,
+        emoji: interest.emoji,
+        description: interest.description,
+        default: member.roles.cache.has(interest.roleId)
+      }))
+    );
+
+  return new ContainerBuilder()
+    .setAccentColor(EMBED_COLOR)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '## Mes centres d’intérêt\n' +
+        '-# Sélectionne ou désélectionne les espaces auxquels tu souhaites accéder.'
+      )
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder().addComponents(menu)
+    );
+}
+
+function buildPPPersonalizationRankMenu() {
+  const menu = new StringSelectMenuBuilder()
+    .setCustomId('personalization_pp_rank')
+    .setPlaceholder('Sélectionne ton peak rank')
+    .setMinValues(1)
+    .setMaxValues(1)
+    .addOptions(
+      [...RANK_UP_ORDER].reverse().map(rank => ({
+        label: RANK_LABELS[rank],
+        value: rank,
+        emoji: rankEmojis[RANK_LABELS[rank]]
+      }))
+    );
+
+  return buildSimpleContainer(
+    '## Inscription VALORANT — 1/2\n' +
+    '-# Sélectionne le plus haut rank que tu as atteint sur VALORANT.'
+  ).addActionRowComponents(
+    new ActionRowBuilder().addComponents(menu)
+  );
+}
+
+function buildPPPersonalizationModal(rank) {
+  return new ModalBuilder()
+    .setCustomId(`personalization_pp_modal_${rank}`)
+    .setTitle('Inscription VALORANT — 2/2')
+    .addComponents(
+      new ActionRowBuilder().addComponents(
+        new TextInputBuilder()
+          .setCustomId('riot_pseudo')
+          .setLabel('Pseudo VALORANT, sans le #TAG')
+          .setStyle(TextInputStyle.Short)
+          .setMinLength(1)
+          .setMaxLength(32)
+          .setRequired(true)
+      )
+    );
+}
+
+async function publishPersonalizationPanel(guild) {
+  const channel = await guild.channels.fetch(
+    PERSONALIZATION_CONFIG.channelId
+  );
+
+  if (!channel?.isTextBased()) {
+    throw new Error('Salon personnalisation introuvable.');
+  }
+
+  const key = `personalizationPanel_${guild.id}`;
+  const saved = await getConfigValue(key, null);
+
+  let message = null;
+
+  if (saved?.messageId) {
+    try {
+      message = await channel.messages.fetch(saved.messageId);
+    } catch (error) {
+      if (error.code !== 10008) throw error;
+    }
+  }
+
+  const container = buildPersonalizationPanel();
+
+  if (message) {
+    await message.edit({
+      components: [container]
+    });
+  } else {
+    message = await channel.send({
+      components: [container],
+      flags: MessageFlags.IsComponentsV2
+    });
+  }
+
+  await setConfigValue(key, {
+    channelId: channel.id,
+    messageId: message.id
+  });
+
+  console.log('✅ Personnalisation — Panneau synchronisé');
+}
 const REFERRAL_OFFERS = {};
 
 
@@ -8814,7 +9000,14 @@ await restoreLetterboxdVoices(guild);
     error.message
   );
 }
-
+try {
+  await publishPersonalizationPanel(guild);
+} catch (error) {
+  console.error(
+    '❌ Initialisation personnalisation :',
+    error.message
+  );
+}
 await watchCleanupMissingChannels();
 
 await cleanupOldWatchManagementPanels();
@@ -9690,6 +9883,353 @@ function buildPPCreateModal() {
 // ===== Interaction Handler =====
 client.on('interactionCreate', async (interaction) => {
   try {
+
+    // ============================================================
+// PERSONNALISATION — INTERACTIONS
+// ============================================================
+
+if (
+  (
+    interaction.isStringSelectMenu() &&
+    interaction.customId === 'personalization_pp_rank'
+  ) ||
+  (
+    interaction.isModalSubmit() &&
+    interaction.customId.startsWith('personalization_pp_modal_')
+  )
+) {
+  if (
+    !interaction.inGuild() ||
+    interaction.guildId !== process.env.GUILD_ID ||
+    interaction.channelId !== PERSONALIZATION_CONFIG.channelId
+  ) {
+    return simpleReply(
+      interaction,
+      '❌ Cette inscription est indisponible ici.'
+    );
+  }
+
+  const isRankSelection = interaction.isStringSelectMenu();
+
+  if (!isRankSelection) {
+    await interaction.deferReply({
+      flags:
+        MessageFlags.Ephemeral |
+        MessageFlags.IsComponentsV2
+    });
+  }
+
+  const lockKey =
+    `${interaction.guildId}:${interaction.user.id}`;
+
+  const replyPP = async content => {
+    const payload = {
+      components: [buildSimpleContainer(content)],
+      flags: MessageFlags.IsComponentsV2
+    };
+
+    if (interaction.deferred || interaction.replied) {
+      return interaction.editReply(payload);
+    }
+
+    return interaction.reply({
+      ...payload,
+      flags:
+        MessageFlags.Ephemeral |
+        MessageFlags.IsComponentsV2
+    });
+  };
+
+  if (personalizationLocks.has(lockKey)) {
+    return replyPP('Une modification est déjà en cours.');
+  }
+
+  personalizationLocks.add(lockKey);
+
+  try {
+    const member = await interaction.guild.members.fetch({
+      user: interaction.user.id,
+      force: true
+    });
+
+    if (
+      member.user.bot ||
+      !member.roles.cache.has(ROLE_VERIFIE) ||
+      !member.roles.cache.has(ROLE_VALORANT)
+    ) {
+      return replyPP(
+        '❌ Tu dois être vérifié et avoir sélectionné VALORANT.'
+      );
+    }
+
+    if (member.roles.cache.has(ROLE_JOUEUR_PP)) {
+      return replyPP(
+        '✅ Tu es déjà inscrit aux parties personnalisées.'
+      );
+    }
+
+    const rank = isRankSelection
+      ? interaction.values[0]
+      : interaction.customId.replace(
+          'personalization_pp_modal_',
+          ''
+        );
+
+    if (!Object.hasOwn(RANK_ROLES, rank)) {
+      return replyPP('❌ Rank invalide.');
+    }
+
+    if (isRankSelection) {
+      return interaction.showModal(
+        buildPPPersonalizationModal(rank)
+      );
+    }
+
+    const pseudo = interaction.fields
+      .getTextInputValue('riot_pseudo')
+      .trim();
+
+    if (!pseudo || pseudo.length > 32 || pseudo.includes('#')) {
+      return replyPP(
+        '❌ Renseigne un pseudo valide, sans le #TAG.'
+      );
+    }
+
+    const botMember =
+      await interaction.guild.members.fetchMe();
+
+    const rolesToCheck = [
+      RANK_ROLES[rank],
+      ROLE_JOUEUR_PP,
+      ...Object.values(RANK_ROLES).filter(
+        roleId => member.roles.cache.has(roleId)
+      )
+    ];
+
+    for (const roleId of new Set(rolesToCheck)) {
+      const role = await interaction.guild.roles.fetch(roleId);
+
+      if (
+        !role ||
+        role.managed ||
+        role.position >= botMember.roles.highest.position
+      ) {
+        throw new Error(`Rôle inaccessible : ${roleId}`);
+      }
+    }
+
+    await member.roles.add(
+      RANK_ROLES[rank],
+      'Inscription VALORANT'
+    );
+
+    const oldRankRoles = Object.values(RANK_ROLES)
+      .filter(roleId =>
+        roleId !== RANK_ROLES[rank] &&
+        member.roles.cache.has(roleId)
+      );
+
+    if (oldRankRoles.length) {
+      await member.roles.remove(
+        oldRankRoles,
+        'Inscription VALORANT'
+      );
+    }
+
+    await setRiotUser(member.id, { pseudo });
+
+    await member.setNickname(pseudo).catch(() => {});
+
+    await member.roles.add(
+      ROLE_JOUEUR_PP,
+      'Inscription VALORANT terminée'
+    );
+
+    return replyPP(
+      '## ✅ Inscription terminée\n' +
+      `-# Peak rank : ${rankEmojis[RANK_LABELS[rank]]} **${RANK_LABELS[rank]}**\n` +
+      `-# Pseudo VALORANT : **${pseudo}**\n\n` +
+      'Tu peux désormais participer aux parties personnalisées.'
+    );
+
+  } catch (error) {
+    console.error('❌ Inscription PP :', error);
+
+    return replyPP(
+      '❌ Impossible de terminer ton inscription. Réessaie depuis le panneau de personnalisation.'
+    ).catch(() => {});
+
+  } finally {
+    personalizationLocks.delete(lockKey);
+  }
+}
+
+if (
+  (interaction.isButton() &&
+    interaction.customId === 'personalization_open') ||
+  (interaction.isStringSelectMenu() &&
+    interaction.customId === 'personalization_select')
+) {
+  if (
+    !interaction.inGuild() ||
+    interaction.guildId !== process.env.GUILD_ID ||
+    interaction.channelId !== PERSONALIZATION_CONFIG.channelId
+  ) {
+    return simpleReply(
+      interaction,
+      '❌ Cette interaction est indisponible ici.'
+    );
+  }
+
+await interaction.deferReply({
+  flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
+});
+
+const lockKey =
+    `${interaction.guildId}:${interaction.user.id}`;
+
+if (personalizationLocks.has(lockKey)) {
+  return interaction.editReply({
+  components: [
+    buildSimpleContainer('Une modification est déjà en cours.')
+  ],
+  flags: MessageFlags.IsComponentsV2
+});
+  }
+
+  personalizationLocks.add(lockKey);
+
+  try {
+    const member = await interaction.guild.members.fetch({
+      user: interaction.user.id,
+      force: true
+    });
+
+    if (
+      member.user.bot ||
+      !member.roles.cache.has(ROLE_VERIFIE)
+    ) {
+return interaction.editReply({
+  components: [
+    buildSimpleContainer('❌ Tu dois être un membre vérifié.')
+  ],
+  flags: MessageFlags.IsComponentsV2
+});
+    }
+
+    if (interaction.isButton()) {
+      return interaction.editReply({
+        components: [buildPersonalizationMenu(member)],
+        flags: MessageFlags.IsComponentsV2
+      });
+    }
+
+    const allowedRoleIds =
+      PERSONALIZATION_CONFIG.interests.map(
+        interest => interest.roleId
+      );
+
+    const selectedRoleIds = interaction.values;
+
+    if (
+      selectedRoleIds.some(
+        roleId => !allowedRoleIds.includes(roleId)
+      )
+    ) {
+  return interaction.editReply({
+  components: [
+    buildSimpleContainer('❌ Sélection invalide.')
+  ]
+});
+    }
+
+    const botMember = await interaction.guild.members.fetchMe();
+
+    for (const roleId of allowedRoleIds) {
+      const role = await interaction.guild.roles.fetch(roleId);
+
+      if (
+        !role ||
+        role.managed ||
+        role.position >= botMember.roles.highest.position
+      ) {
+        throw new Error(
+          `Rôle de personnalisation inaccessible : ${roleId}`
+        );
+      }
+    }
+
+    for (const roleId of allowedRoleIds) {
+      const hasRole = member.roles.cache.has(roleId);
+      const wantsRole = selectedRoleIds.includes(roleId);
+
+      if (hasRole && !wantsRole) {
+        await member.roles.remove(
+          roleId,
+          'Personnalisation du serveur'
+        );
+      }
+
+      if (!hasRole && wantsRole) {
+        await member.roles.add(
+          roleId,
+          'Personnalisation du serveur'
+        );
+      }
+    }
+
+    if (
+  selectedRoleIds.includes(ROLE_VALORANT) &&
+  !member.roles.cache.has(ROLE_JOUEUR_PP)
+) {
+  return interaction.editReply({
+    components: [
+      buildPPPersonalizationRankMenu()
+    ],
+    flags: MessageFlags.IsComponentsV2
+  });
+}
+
+    const selectedInterests =
+      PERSONALIZATION_CONFIG.interests
+        .filter(interest =>
+          selectedRoleIds.includes(interest.roleId)
+        )
+        .map(interest =>
+          `${interest.emoji} ${interest.label}`
+        );
+
+    const summary = selectedInterests.length
+      ? selectedInterests.join('\n')
+      : 'Aucun espace supplémentaire sélectionné.';
+
+    return interaction.editReply({
+      components: [
+        buildSimpleContainer(
+          '## Préférences enregistrées\n' +
+          '-# Tes accès ont été actualisés.\n\n' +
+          summary
+        )
+      ],
+      flags: MessageFlags.IsComponentsV2
+    });
+
+  } catch (error) {
+    console.error('❌ Erreur personnalisation :', error);
+
+return interaction.editReply({
+  components: [
+    buildSimpleContainer(
+      '❌ Impossible de terminer la modification. Vérifie tes préférences et réessaie.'
+    )
+  ],
+  flags: MessageFlags.IsComponentsV2
+}).catch(() => {});
+
+  } finally {
+    personalizationLocks.delete(lockKey);
+  }
+}
 
     // ============================================================
 // LETTERBOXD — INTERACTIONS DISCORD
@@ -13809,16 +14349,13 @@ if (interaction.isButton()) {
         
 case 'join_game': {
 
-    if (!interaction.member.roles.cache.has(ROLE_JOUEUR_PP)) {
-    await simpleReply(
-      interaction,
-      `Tu dois finaliser ton inscription VALORANT avant de participer à une PP.\n` +
-      `Rends-toi dans <#${ACCUEIL_CHANNEL_ID}>.`
-    );
-
-    await startMemberOnboarding(interaction.member);
-    return;
-  }
+if (!interaction.member.roles.cache.has(ROLE_JOUEUR_PP)) {
+  return simpleReply(
+    interaction,
+    `Tu dois finaliser ton inscription VALORANT avant de participer à une PP.\n` +
+    `Rends-toi dans <#${PERSONALIZATION_CONFIG.channelId}>.`
+  );
+}
 
   if (!game) {
   return simpleReply(
@@ -15077,7 +15614,13 @@ await thread.send({
   if (
     !interaction.channel?.isThread() ||
     interaction.channel.parentId !== ACCUEIL_CHANNEL_ID ||
-    interaction.channel.name !== `inscription-${interaction.user.id}`
+    (
+  interaction.channel.id !== await getConfigValue(
+    `ppOnboardingThread_${interaction.guild.id}_${interaction.user.id}`,
+    null
+  ) &&
+  interaction.channel.name !== `inscription-${interaction.user.id}`
+)
   ) {
     return simpleReply(
       interaction,
@@ -15106,84 +15649,38 @@ await thread.send({
       await setRiotUser(interaction.user.id, { pseudo });
       await interaction.member.setNickname(pseudo).catch(() => {});
 
-      await simpleReply(
-  interaction,
-  '⏳ Vérification en cours…'
-);
+await interaction.member.roles.add(ROLE_JOUEUR_PP);
 
-await interaction.deleteReply().catch(() => {});
+await simpleReply(
+  interaction,
+  '✅ Inscription terminée.'
+);
 
 const thread = interaction.channel;
 
 if (thread?.isThread?.()) {
-  await thread.sendTyping();
-  await new Promise(resolve => setTimeout(resolve, 700));
-}
-
-const verificationDoneContainer = new ContainerBuilder()
-  .setAccentColor(0x242429)
-  .addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(
-      `## ✅ VÉRIFICATION TERMINÉE\n` +
-`-# Ton pseudo VALORANT a été défini sur **${pseudo}**\n` +
-`-# Tu pourras participer aux parties personnalisées dans quelques secondes`
-    )
-  );
-
-await thread.send({
-  components: [verificationDoneContainer],
-  flags: MessageFlags.IsComponentsV2
-});
-
-await thread.sendTyping();
-await new Promise(resolve => setTimeout(resolve, 500));
-
-const buildCountdownContainer = (number) =>
-  new ContainerBuilder()
-    .setAccentColor(EMBED_COLOR)
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(`# ${number}`)
-    );
-
-const countdownMessage = await thread.send({
-  components: [buildCountdownContainer(5)],
-  flags: MessageFlags.IsComponentsV2
-});
-
-for (let i = 4; i >= 1; i--) {
-  await new Promise(resolve => setTimeout(resolve, 1000));
-
-  await countdownMessage.edit({
-    components: [buildCountdownContainer(i)]
+  await thread.send({
+    components: [
+      new ContainerBuilder()
+        .setAccentColor(EMBED_COLOR)
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(
+            `## ✅ INSCRIPTION TERMINÉE\n` +
+            `-# Ton pseudo VALORANT : **${pseudo}**\n` +
+            `-# Tu peux désormais participer aux parties personnalisées.`
+          )
+        )
+    ],
+    flags: MessageFlags.IsComponentsV2
   });
-}
 
-await new Promise(resolve => setTimeout(resolve, 1000));
-
-await interaction.member.roles.add(ROLE_JOUEUR_PP);
-
-const accessUnlockedContainer = new ContainerBuilder()
-  .setAccentColor(EMBED_COLOR)
-  .addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(
-      `## ✅ INSCRIPTION TERMINÉE\n` +
-`-# Tu peux désormais participer aux parties personnalisées VALORANT`
-    )
-  );
-
-await countdownMessage.edit({
-  components: [accessUnlockedContainer]
-});
-
-if (thread?.isThread?.()) {
   await new Promise(resolve => setTimeout(resolve, 2000));
-  await thread.setLocked(true).catch(() => {});
-  await thread.setArchived(true).catch(() => {});
+
   await thread.delete().catch(() => {});
 }
 
 return;
-    }
+}
 
     if (interaction.isChatInputCommand() && interaction.commandName === 'leaderboard') {
 
@@ -15519,7 +16016,6 @@ if (
             if (!newState.member.roles.cache.has(ROLE_JOUEUR_PP)) {
         await newState.member.voice.disconnect().catch(console.error);
 
-        await startMemberOnboarding(newState.member);
         return;
       }
       if (!affectedGame.players.includes(newState.member.id)) {
@@ -15632,17 +16128,24 @@ async function startMemberOnboarding(member) {
     if (accueilChannel) {
   const activeThreads = await accueilChannel.threads.fetchActive();
 
-  const existingThread = activeThreads.threads.find(
-    thread => thread.name === `inscription-${member.id}`
-  );
+const threadKey = `ppOnboardingThread_${member.guild.id}_${member.id}`;
+const savedThreadId = await getConfigValue(threadKey, null);
 
-  if (existingThread) return;
+const existingThread = activeThreads.threads.find(
+  thread =>
+    thread.id === savedThreadId ||
+    thread.name === `inscription-${member.id}`
+);
 
-  const thread = await accueilChannel.threads.create({
-        name: `inscription-${member.id}`,
-        autoArchiveDuration: 1440,
-        type: ChannelType.PrivateThread
-      });
+if (existingThread) return;
+
+const thread = await accueilChannel.threads.create({
+  name: `Inscription — ${member.displayName}`.slice(0, 100),
+  autoArchiveDuration: 1440,
+  type: ChannelType.PrivateThread
+});
+
+await setConfigValue(threadKey, thread.id);
 
       await thread.members.add(member.id);
 
