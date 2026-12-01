@@ -2133,10 +2133,12 @@ async function buildLetterboxdProfilePanel(guild, userId) {
 
   const container = new ContainerBuilder();
 
-  container.addTextDisplayComponents(
+    container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      `# ${emoji} Mon profil Letterboxd\n` +
-      '-# Gère ton compte Letterboxd et retrouve automatiquement ta watchlist lors de tes prochains tirages.'
+      profile
+        ? `# ${emoji} Compte associé : [${profile.username}](https://letterboxd.com/${profile.username}/) <a:status_active:1577264308415504465>`
+        : `# ${emoji} Mon profil Letterboxd\n` +
+          '-# Associe ton compte Letterboxd pour accéder directement à ta watchlist et personnaliser tes tirages.'
     )
   );
 
@@ -2144,16 +2146,6 @@ async function buildLetterboxdProfilePanel(guild, userId) {
     new SeparatorBuilder()
       .setDivider(true)
       .setSpacing(SeparatorSpacingSize.Small)
-  );
-
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(
-      profile
-        ? `**Compte enregistré**\n` +
-          `-# 🟢 [${profile.username}](https://letterboxd.com/${profile.username}/)`
-        : '**Aucun compte enregistré**\n' +
-          '-# Renseigne ton pseudo Letterboxd pour accéder directement à ta watchlist.'
-    )
   );
 
   const buttons = [
