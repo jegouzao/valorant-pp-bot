@@ -1771,6 +1771,28 @@ function buildLetterboxdMainPanel(guild) {
           .setLabel('Tirer un film de ma watchlist')
           .setStyle(ButtonStyle.Secondary)
       )
+    )
+
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '## Proposer un film\n' +
+        '-# Recherche un film de ton choix et partage-le avec la communauté.'
+      )
+    )
+
+    .addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('letterboxd_propose')
+          .setLabel('Proposer un film')
+          .setStyle(ButtonStyle.Secondary)
+      )
     );
 }
 
@@ -1833,6 +1855,9 @@ async function publishLetterboxdPanel(guild) {
 const letterboxdListCache = new Map();
 const letterboxdPendingRequests = new Map();
 const letterboxdDrawSessions = new Map();
+const letterboxdPublicationLocks = new Set();
+const letterboxdVoiceLocks = new Set();
+const letterboxdVoiceTimers = new Map();
 
 const letterboxdProfileSchema = new mongoose.Schema({
   guildId: {
@@ -1875,7 +1900,10 @@ const letterboxdSelectionSchema = new mongoose.Schema({
   total: Number,
   messageId: String,
   channelId: String,
-
+  threadId: String,
+    tmdbId: Number,
+  filmDisplayName: String,
+  voiceChannelId: String,
   selectedAt: {
     type: Date,
     default: Date.now
@@ -2203,6 +2231,13 @@ function buildLetterboxdUsernameModal() {
 }
 
 async function getLetterboxdMovieDetails(film) {
+    if (film.tmdbId) {
+    return tmdbRequest(`/movie/${film.tmdbId}`, {
+      language: LETTERBOXD_CONFIG.language,
+      append_to_response: 'credits,videos,watch/providers',
+      include_video_language: 'fr,en'
+    });
+  }
   const yearMatch = film.title.match(/\((\d{4})\)\s*$/);
 
   const year = yearMatch ? yearMatch[1] : null;
@@ -2621,6 +2656,8 @@ async function buildLetterboxdTestResult(
     `${LETTERBOXD_CONFIG.tmdbImageUrl}/${size}${path}`;
 
   const year = movie.release_date?.slice(0, 4) || '';
+  const filmDisplayName =
+  `${movie.title}${year ? ` (${year})` : ''}`;
 
   const directors = (movie.credits?.crew || [])
     .filter(person => person.job === 'Director')
@@ -2928,18 +2965,29 @@ if (!selectedBy) {
     new ButtonBuilder()
       .setCustomId('letterboxd_select')
       .setLabel('Sélectionner')
-      .setStyle(ButtonStyle.Secondary),
-
-    new ButtonBuilder()
-      .setCustomId('letterboxd_reroll')
-      .setLabel('Relancer')
       .setStyle(ButtonStyle.Secondary)
   );
+
+  if (source !== 'Proposition manuelle') {
+    buttons.push(
+      new ButtonBuilder()
+        .setCustomId('letterboxd_reroll')
+        .setLabel('Relancer')
+        .setStyle(ButtonStyle.Secondary)
+    );
+  }
 } else {
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
       `-# Film sélectionné par <@${selectedBy}>`
     )
+  );
+
+  buttons.push(
+    new ButtonBuilder()
+      .setCustomId(`letterboxd_voice_${movie.id}`)
+      .setLabel('Séance ouverte')
+      .setStyle(ButtonStyle.Secondary)
   );
 }
 
@@ -2956,8 +3004,135 @@ container.addActionRowComponents(
   new ActionRowBuilder().addComponents(...buttons)
 );
 
-  return { container, files };
+  return {
+  container,
+  files,
+  filmDisplayName,
+  tmdbId: movie.id
+};
 }
+
+// ============================================================
+// LETTERBOXD — SÉANCES OUVERTES
+// ============================================================
+
+async function cleanupLetterboxdVoice(guild, channelId) {
+  const selection = await LetterboxdSelection.findOne({
+    guildId: guild.id,
+    voiceChannelId: channelId
+  });
+
+  if (!selection) return;
+
+  const channel = await guild.channels.fetch(channelId)
+    .catch(error => {
+      if (error.code === 10003) return null;
+      throw error;
+    });
+
+  if (channel && channel.type !== ChannelType.GuildVoice) {
+    return;
+  }
+
+  if (channel && channel.members.size > 0) {
+    return;
+  }
+
+  if (channel) {
+    await channel.delete('Séance terminée');
+  }
+
+  await LetterboxdSelection.updateMany(
+    {
+      guildId: guild.id,
+      voiceChannelId: channelId
+    },
+    {
+      $unset: { voiceChannelId: 1 }
+    }
+  );
+
+  console.log(
+    `[LETTERBOXD] Séance fermée : ${channelId}`
+  );
+}
+
+function scheduleLetterboxdVoiceCleanup(
+  guild,
+  channelId,
+  delay = 30000
+) {
+  const previous = letterboxdVoiceTimers.get(channelId);
+
+  if (previous) clearTimeout(previous);
+
+  const timer = setTimeout(async () => {
+    letterboxdVoiceTimers.delete(channelId);
+
+    try {
+      await cleanupLetterboxdVoice(guild, channelId);
+    } catch (error) {
+      console.error(
+        '[LETTERBOXD] Nettoyage vocal :',
+        error
+      );
+    }
+  }, delay);
+
+  letterboxdVoiceTimers.set(channelId, timer);
+  timer.unref();
+}
+
+async function restoreLetterboxdVoices(guild) {
+  const selections = await LetterboxdSelection.find({
+    guildId: guild.id,
+    voiceChannelId: { $type: 'string' }
+  });
+
+  for (const selection of selections) {
+    scheduleLetterboxdVoiceCleanup(
+      guild,
+      selection.voiceChannelId,
+      60000
+    );
+  }
+
+  console.log(
+    `✅ Letterboxd — ${selections.length} séance(s) restaurée(s)`
+  );
+}
+
+client.on('voiceStateUpdate', (oldState, newState) => {
+  if (oldState.channelId === newState.channelId) return;
+
+  if (newState.channelId) {
+    const timer = letterboxdVoiceTimers.get(
+      newState.channelId
+    );
+
+    if (timer) {
+      clearTimeout(timer);
+      letterboxdVoiceTimers.delete(newState.channelId);
+    }
+  }
+
+  if (
+    oldState.channelId &&
+    oldState.channel?.members.size === 0
+  ) {
+    LetterboxdSelection.exists({
+      guildId: oldState.guild.id,
+      voiceChannelId: oldState.channelId
+    }).then(exists => {
+      if (exists) {
+        scheduleLetterboxdVoiceCleanup(
+          oldState.guild,
+          oldState.channelId
+        );
+      }
+    }).catch(console.error);
+  }
+});
 
 const WATCH_CATEGORY_ID = '1569389053852520658';
 const WATCH_PANEL_CHANNEL_ID = '1569389930713714858';
@@ -9461,7 +9636,8 @@ await initMongo();
 
 try {
   await testTmdbConnection();
-  await publishLetterboxdPanel(guild);
+await publishLetterboxdPanel(guild);
+await restoreLetterboxdVoices(guild);
 } catch (error) {
   console.error(
     '❌ Initialisation Letterboxd :',
@@ -10518,6 +10694,323 @@ return;
   }
 }
 
+// ============================================================
+// LETTERBOXD — PROPOSITION MANUELLE
+// ============================================================
+
+if (
+  interaction.isButton() &&
+  interaction.customId === 'letterboxd_propose'
+) {
+  const modal = new ModalBuilder()
+    .setCustomId('letterboxd_propose_modal')
+    .setTitle('Proposer un film')
+    .addComponents(
+      new ActionRowBuilder().addComponents(
+        new TextInputBuilder()
+          .setCustomId('film_title')
+          .setLabel('Titre du film')
+          .setStyle(TextInputStyle.Short)
+          .setMaxLength(150)
+          .setRequired(true)
+      ),
+      new ActionRowBuilder().addComponents(
+        new TextInputBuilder()
+          .setCustomId('film_year')
+          .setLabel('Année de sortie (facultatif)')
+          .setStyle(TextInputStyle.Short)
+          .setMaxLength(4)
+          .setRequired(false)
+      )
+    );
+
+  return interaction.showModal(modal);
+}
+
+if (
+  interaction.isModalSubmit() &&
+  interaction.customId === 'letterboxd_propose_modal'
+) {
+  await interaction.deferReply({
+    flags: MessageFlags.Ephemeral
+  });
+
+  try {
+    const title = interaction.fields
+      .getTextInputValue('film_title').trim();
+
+    const year = interaction.fields
+      .getTextInputValue('film_year').trim();
+
+    if (year && !/^\d{4}$/.test(year)) {
+      return interaction.editReply({
+        content: 'L’année doit contenir quatre chiffres.'
+      });
+    }
+
+    const response = await tmdbRequest('/search/movie', {
+      query: title,
+      year: year || undefined,
+      language: LETTERBOXD_CONFIG.language,
+      include_adult: false
+    });
+
+    const movies = (response.results || []).slice(0, 10);
+
+    if (!movies.length) {
+      return interaction.editReply({
+        content: 'Aucun film correspondant à ta recherche.'
+      });
+    }
+
+    const menu = new StringSelectMenuBuilder()
+      .setCustomId('letterboxd_propose_choice')
+      .setPlaceholder('Sélectionne le film recherché')
+      .addOptions(
+        movies.map(movie => ({
+          label: `${movie.title} (${movie.release_date?.slice(0, 4) || '?'})`
+            .slice(0, 100),
+          description: (movie.original_title || movie.title)
+            .slice(0, 100),
+          value: String(movie.id)
+        }))
+      );
+
+    return interaction.editReply({
+      components: [
+        new ContainerBuilder()
+          .setAccentColor(EMBED_COLOR)
+          .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+              '# Résultats de recherche\n' +
+              '-# Sélectionne le film que tu souhaites proposer.'
+            )
+          )
+          .addActionRowComponents(
+            new ActionRowBuilder().addComponents(menu)
+          )
+      ],
+      flags: MessageFlags.IsComponentsV2
+    });
+
+  } catch (error) {
+    console.error('[LETTERBOXD] Recherche :', error);
+
+    return interaction.editReply({
+      content: 'Impossible de rechercher ce film.'
+    });
+  }
+}
+
+if (
+  interaction.isStringSelectMenu() &&
+  interaction.customId === 'letterboxd_propose_choice'
+) {
+  await interaction.deferUpdate();
+
+  try {
+    const tmdbId = Number(interaction.values[0]);
+
+    const movie = await tmdbRequest(`/movie/${tmdbId}`, {
+      language: LETTERBOXD_CONFIG.language
+    });
+
+    const year = movie.release_date?.slice(0, 4) || '';
+
+    const film = {
+      tmdbId,
+      slug: `tmdb-${tmdbId}`,
+      title: `${movie.title}${year ? ` (${year})` : ''}`,
+      url: `https://letterboxd.com/tmdb/${tmdbId}/`
+    };
+
+    const { container, files } =
+      await buildLetterboxdTestResult(
+        interaction.guild,
+        film,
+        'Proposition manuelle',
+        1
+      );
+
+    const message = await interaction.editReply({
+      components: [container],
+      attachments: [],
+      files,
+      allowedMentions: { parse: [] }
+    });
+
+    const session = {
+      userId: interaction.user.id,
+      guildId: interaction.guildId,
+      films: [film],
+      source: 'Proposition manuelle',
+      film,
+      drawnSlugs: new Set([film.slug]),
+      busy: false
+    };
+
+    letterboxdDrawSessions.set(message.id, session);
+
+    setTimeout(() => {
+      if (letterboxdDrawSessions.get(message.id) === session) {
+        letterboxdDrawSessions.delete(message.id);
+      }
+    }, 60 * 60 * 1000).unref();
+
+  } catch (error) {
+    console.error('[LETTERBOXD] Proposition :', error);
+
+    await interaction.followUp({
+      content: 'Impossible de récupérer ce film.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  return;
+}
+
+// ============================================================
+// LETTERBOXD — OUVERTURE D'UNE SÉANCE
+// ============================================================
+
+if (
+  interaction.isButton() &&
+  /^letterboxd_voice_\d+$/.test(interaction.customId)
+) {
+  await interaction.deferReply({
+    flags: MessageFlags.Ephemeral
+  });
+
+  const tmdbId = Number(
+    interaction.customId.split('_').pop()
+  );
+
+  const lockKey = `${interaction.guildId}:${tmdbId}`;
+
+  if (letterboxdVoiceLocks.has(lockKey)) {
+    return interaction.editReply({
+      content: 'Une séance est déjà en cours de création.'
+    });
+  }
+
+  letterboxdVoiceLocks.add(lockKey);
+
+  try {
+    const selection = await LetterboxdSelection.findOne({
+      guildId: interaction.guildId,
+      messageId: interaction.message.id,
+      tmdbId
+    });
+
+    if (!selection) {
+      return interaction.editReply({
+        content: 'Cette sélection est introuvable.'
+      });
+    }
+
+    const guild = interaction.guild;
+
+    const postChannel = await guild.channels.fetch(
+      LETTERBOXD_CONFIG.historyChannelId
+    );
+
+    if (!postChannel?.parentId) {
+      throw new Error('Catégorie cinéma introuvable.');
+    }
+
+    let voice = null;
+
+    if (selection.voiceChannelId) {
+      voice = await guild.channels.fetch(
+        selection.voiceChannelId
+      ).catch(error => {
+        if (error.code === 10003) return null;
+        throw error;
+      });
+    }
+
+    if (!voice) {
+      voice = await guild.channels.create({
+        name: (
+          selection.filmDisplayName ||
+          selection.film.title
+        ).slice(0, 100),
+
+        type: ChannelType.GuildVoice,
+        parent: postChannel.parentId,
+        reason: 'Séance ouverte Letterboxd'
+      });
+
+      try {
+        selection.voiceChannelId = voice.id;
+        await selection.save();
+      } catch (error) {
+        await voice.delete().catch(console.error);
+        throw error;
+      }
+
+      console.log(
+        `[LETTERBOXD] Séance ouverte : ${voice.name}`
+      );
+    }
+
+    if (voice.members.size === 0) {
+      scheduleLetterboxdVoiceCleanup(
+        guild,
+        voice.id,
+        120000
+      );
+    }
+
+    const member = await guild.members.fetch(
+      interaction.user.id
+    );
+
+    if (member.voice.channelId) {
+      await member.voice.setChannel(voice)
+        .catch(console.error);
+    }
+
+    return interaction.editReply({
+      components: [
+        new ContainerBuilder()
+          .setAccentColor(EMBED_COLOR)
+          .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+              '# Séance ouverte\n' +
+              `-# Rejoins <#${voice.id}> pour regarder le film avec les autres membres.`
+            )
+          )
+          .addActionRowComponents(
+            new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setLabel('Rejoindre la séance')
+                .setStyle(ButtonStyle.Link)
+                .setURL(
+                  `https://discord.com/channels/${guild.id}/${voice.id}`
+                )
+            )
+          )
+      ],
+      flags: MessageFlags.IsComponentsV2,
+      allowedMentions: { parse: [] }
+    });
+
+  } catch (error) {
+    console.error(
+      '[LETTERBOXD] Erreur séance ouverte :',
+      error
+    );
+
+    return interaction.editReply({
+      content: 'Impossible d’ouvrir cette séance.'
+    });
+
+  } finally {
+    letterboxdVoiceLocks.delete(lockKey);
+  }
+}
+
 if (
   interaction.isButton() &&
   interaction.customId === 'letterboxd_select'
@@ -10543,7 +11036,9 @@ if (
   session.busy = true;
 
   let selection = null;
-  let publishedMessage = null;
+let publishedMessage = null;
+let publicationKey = null;
+let publicationLocked = false;
 
   try {
     await interaction.deferUpdate();
@@ -10567,7 +11062,7 @@ if (
       throw new Error('Salon sélections introuvable.');
     }
 
-    const { container, files } =
+    const { container, files, filmDisplayName, tmdbId } =
       await buildLetterboxdTestResult(
         interaction.guild,
         session.film,
@@ -10576,11 +11071,70 @@ if (
         interaction.user.id
       );
 
+      publicationKey = `${interaction.guildId}:${tmdbId}`;
+
+if (letterboxdPublicationLocks.has(publicationKey)) {
+  return interaction.followUp({
+    content: 'Ce film est déjà en cours de publication. Réessaie dans quelques instants.',
+    flags: MessageFlags.Ephemeral
+  });
+}
+
+letterboxdPublicationLocks.add(publicationKey);
+publicationLocked = true;
+
+const previousSelection = await LetterboxdSelection.findOne({
+  guildId: interaction.guildId,
+  messageId: { $exists: true, $ne: null },
+  $or: [
+    { tmdbId },
+    { 'film.slug': session.film.slug }
+  ]
+});
+
+if (previousSelection) {
+  const previousChannel = await interaction.guild.channels.fetch(
+    previousSelection.channelId
+  ).catch(() => null);
+
+  const previousMessage = await previousChannel?.messages
+    .fetch(previousSelection.messageId)
+    .catch(() => null);
+
+  if (previousMessage) {
+    letterboxdDrawSessions.delete(drawId);
+
+    return interaction.editReply({
+      components: [
+        new ContainerBuilder()
+          .setAccentColor(EMBED_COLOR)
+          .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+              '# Film déjà sélectionné\n' +
+              `-# ${filmDisplayName} possède déjà sa fiche dans <#${previousChannel.id}>.`
+            )
+          )
+          .addActionRowComponents(
+            new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setLabel('Voir le film')
+                .setStyle(ButtonStyle.Link)
+                .setURL(previousMessage.url)
+            )
+          )
+      ],
+      attachments: []
+    });
+  }
+}
+
     selection = await LetterboxdSelection.create({
       guildId: interaction.guildId,
       userId: interaction.user.id,
       drawId,
       film: session.film,
+      tmdbId,
+filmDisplayName,
       source: session.source,
       total: session.films.length,
       channelId: channel.id
@@ -10594,9 +11148,60 @@ if (
     });
 
     selection.messageId = publishedMessage.id;
-    await selection.save();
+await selection.save();
 
-    letterboxdDrawSessions.delete(drawId);
+// CRÉATION DU FIL DE DISCUSSION
+
+try {
+  const thread = await publishedMessage.startThread({
+    name: filmDisplayName.slice(0, 100),
+    autoArchiveDuration: 10080,
+    reason: 'Discussion cinématographique'
+  });
+
+  selection.threadId = thread.id;
+  await selection.save();
+
+  await thread.send({
+    components: [
+      new ContainerBuilder()
+        .setAccentColor(EMBED_COLOR)
+
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(
+            `## ${filmDisplayName}\n` +
+            '-# Partage tes impressions, tes interprétations et tes analyses avec les autres spectateurs.'
+          )
+        )
+
+        .addSeparatorComponents(
+          new SeparatorBuilder()
+            .setDivider(true)
+            .setSpacing(SeparatorSpacingSize.Small)
+        )
+
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(
+            '-# Attention : cette discussion peut contenir des spoilers.'
+          )
+        )
+    ],
+    flags: MessageFlags.IsComponentsV2,
+    allowedMentions: { parse: [] }
+  });
+
+  console.log(
+    `[LETTERBOXD] Fil de discussion créé : ${filmDisplayName}`
+  );
+
+} catch (error) {
+  console.error(
+    '[LETTERBOXD] Erreur création du fil :',
+    error
+  );
+}
+
+letterboxdDrawSessions.delete(drawId);
 
     await interaction.editReply({
       components: [
@@ -10643,9 +11248,13 @@ if (
       flags: MessageFlags.Ephemeral
     }).catch(() => {});
 
-  } finally {
-    session.busy = false;
+} finally {
+  session.busy = false;
+
+  if (publicationLocked) {
+    letterboxdPublicationLocks.delete(publicationKey);
   }
+}
 
   return;
 }
