@@ -523,6 +523,18 @@ async function organizeRoles(guild, resources) {
     return role;
   });
 
+    console.log('[SETUP] Hiérarchie réelle :',
+    [...guild.roles.cache.values()]
+      .sort((a, b) => b.comparePositionTo(a))
+      .map(role => ({
+        name: role.name,
+        position: role.position,
+        rawPosition: role.rawPosition,
+        editable: role.editable,
+        managed: role.managed
+      }))
+  );
+
   const availablePositions = roles
     .map(role => role.rawPosition)
     .sort((a, b) => a - b);
