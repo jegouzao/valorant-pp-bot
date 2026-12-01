@@ -485,6 +485,9 @@ async function secureEveryoneRole(guild) {
 async function organizeRoles(guild, resources) {
   await guild.roles.fetch();
 
+  const botMember = await guild.members.fetchMe();
+  const botHighestRole = botMember.roles.highest;
+
   const orderedIds = [
     resources.ROLE_VERIFIE,
 
@@ -520,10 +523,35 @@ async function organizeRoles(guild, resources) {
     return role;
   });
 
+  const availablePositions = roles
+    .map(role => role.rawPosition)
+    .sort((a, b) => a - b);
+
+  if (
+    availablePositions.some(
+      position =>
+        position <= 0 ||
+        position >= botHighestRole.rawPosition
+    )
+  ) {
+    throw new Error(
+      'Hiérarchie invalide : les rôles Boombot doivent être placés sous le rôle du bot.'
+    );
+  }
+
+  console.log(
+    `[SETUP] Position du bot : ${botHighestRole.rawPosition}`
+  );
+
+  console.log(
+    '[SETUP] Positions disponibles :',
+    availablePositions
+  );
+
   await guild.roles.setPositions(
     roles.map((role, index) => ({
       role: role.id,
-      position: index + 1
+      position: availablePositions[index]
     }))
   );
 
