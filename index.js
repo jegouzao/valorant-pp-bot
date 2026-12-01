@@ -2049,7 +2049,7 @@ const height = 235;
 
 const portraitWidth = 168;
 const portraitHeight = 170;
-const gap = 4;
+const gap = 0;
   const escapeXml = value =>
     String(value || '').replace(/[<>&"']/g, char => ({
       '<': '&lt;',
@@ -2458,7 +2458,7 @@ const information = [
   container.addSeparatorComponents(separator());
 
 addText(
-  '**Synopsis**\n' +
+  'Synopsis\n' +
   (movie.overview || 'Synopsis indisponible.')
     .slice(0, 2500)
     .split(/\r?\n/)
@@ -2600,14 +2600,16 @@ addText(
   }
 
 
-  container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(...buttons)
-  );
-
 addText(
   '-# Ce produit utilise l’API TMDB, mais n’est ' +
   'ni approuvé ni certifié par TMDB.\n' +
   '-# Disponibilités fournies par JustWatch.'
+);
+
+container.addSeparatorComponents(separator());
+
+container.addActionRowComponents(
+  new ActionRowBuilder().addComponents(...buttons)
 );
 
   return { container, files };
