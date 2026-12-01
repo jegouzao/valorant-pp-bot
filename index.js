@@ -6,7 +6,6 @@ const cheerio = require('cheerio/slim');
 const dataDir = path.join(__dirname, 'data');
 if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
 const Points = require('./models/Points');
-const Invite = require('./models/Invite');
 const RiotUser = require('./models/RiotUser');
 const Moderation = require('./models/Moderation');
 const Config = require('./models/Config');
@@ -520,6 +519,8 @@ await registrationMsg.edit(editPayload);
 
 const COMMUNITY_CATEGORY_ID = '1462477754208616750';
 const ROLE_VERIFIE = '1461354176931041312';
+const ROLE_JOUEUR_PP = '1577333238484172911';
+const ROLE_VALORANT = '1577334917870780496';
 const AUTO_CREATE_VC_ID = '1479547523201896490'; // ← mets ici l'id du vocal "créer"
 const TEMP_VOCAL_CATEGORY_ID = '1479549016466395217';
 const WELCOME_CHANNEL_ID = '1474066060528451743';
@@ -841,7 +842,6 @@ async function restoreSpectatorNickname(member) {
 
 const BADGES = {
   TOP1: '<:TopLeaderboard:1465709888729776296>',
-  TOP_INVITER: '<:TopInviter:1465747415670984862>',
 
   OG: '<:OG:1544365215565619360>',
   ORGANIZER: '<:Roles:1493046347337699499>',
@@ -1220,91 +1220,6 @@ async function getAllPoints() {
   return result;
 }
 
-async function getInviteData(inviterId) {
-  const doc = await Invite.findOneAndUpdate(
-    { inviterId },
-    {
-      $setOnInsert: {
-        inviterId,
-        invites: 0,
-        members: []
-      }
-    },
-    {
-      upsert: true,
-      returnDocument: 'after'
-    }
-  );
-
-  return {
-    inviterId: doc.inviterId,
-    invites: doc.invites ?? 0,
-    members: doc.members ?? []
-  };
-}
-
-async function setInviteData(inviterId, data) {
-  await Invite.updateOne(
-    { inviterId },
-    {
-      $set: {
-        invites: data.invites ?? 0,
-        members: data.members ?? []
-      }
-    },
-    { upsert: true }
-  );
-}
-
-async function incrementInvite(inviterId, memberId) {
-  if (!inviterId || !memberId || inviterId === memberId) {
-    return;
-  }
-
-  const inviter = await client.users
-    .fetch(inviterId)
-    .catch(() => null);
-
-  if (!inviter || inviter.bot) return;
-
-  await Invite.updateOne(
-    { inviterId },
-    [
-      {
-        $set: {
-          inviterId,
-          members: {
-            $setUnion: [
-              { $ifNull: ['$members', []] },
-              [memberId]
-            ]
-          }
-        }
-      },
-      {
-        $set: {
-          invites: { $size: '$members' }
-        }
-      }
-    ],
-    { upsert: true }
-  );
-}
-
-async function getAllInvites() {
-  const docs = await Invite.find({}).lean();
-  const result = {};
-
-  for (const doc of docs) {
-    result[doc.inviterId] = {
-      invites: doc.invites,
-      members: doc.members
-    };
-  }
-
-  return result;
-}
-
 
 
 async function setRiotUser(userId, data) {
@@ -1547,49 +1462,23 @@ addReferralOffer('revolut', {
 
 const REFERRAL_CATALOG = {
   banque: [
-    ['revolut', 'Revolut'],
-    ['hello-bank', 'Hello bank!'],
-    ['monabanq', 'Monabanq'],
-    ['n26', 'N26'],
-    ['bunq', 'bunq'],
-    ['distingo-bank', 'Distingo Bank'],
-    ['nickel', 'Nickel'],
-    ['sumeria', 'Sumeria'],
-    ['wise', 'Wise'],
-    ['la-banque-postale', 'La Banque Postale']
+    ['revolut', 'Revolut']
   ],
 
   investissement: [
     ['trade-republic', 'Trade Republic'],
     ['trading212', 'Trading 212'],
-    ['etoro', 'eToro'],
-    ['shares', 'Shares'],
-    ['yomoni', 'Yomoni'],
-    ['ramify', 'Ramify'],
     ['finary', 'Finary']
   ],
 
   crypto: [
     ['coinbase', 'Coinbase'],
-    ['swissborg', 'SwissBorg'],
-    ['bitvavo', 'Bitvavo'],
-    ['kraken', 'Kraken'],
-    ['bitpanda', 'Bitpanda'],
-    ['crypto-com', 'Crypto.com']
+    ['swissborg', 'SwissBorg']
   ],
 
   cashback: [
     ['igraal', 'iGraal'],
-    ['widilo', 'Widilo'],
-    ['ebuyclub', 'eBuyClub'],
-    ['joko', 'Joko'],
-    ['rakuten', 'Rakuten'],
-    ['poulpeo', 'Poulpeo'],
-    ['shopmium', 'Shopmium'],
-    ['naomi', 'Naomi'],
-    ['capital-koala', 'Capital Koala'],
-    ['topcashback', 'TopCashback'],
-    ['wanteeed', 'Wanteeed']
+    ['joko', 'Joko']
   ],
 
   aides: [
@@ -5974,18 +5863,6 @@ const REFERRAL_DETAILS = {
     ]
   },
 
-  wise: {
-    bonus: null,
-    notice: 'Récompense variable selon le programme d’invitation.',
-    officialUrl: 'https://wise.com/fr/help/',
-    steps: [
-      ['Consulte ton invitation Wise', 'L’avantage dépend du programme proposé.'],
-      ['Crée ton compte', 'Inscription selon les modalités de l’invitation.'],
-      ['Effectue les opérations requises', 'Transfert ou opération éligible selon la campagne.'],
-      ['Vérifie ton avantage', 'Montant et délai indiqués dans les conditions du programme.']
-    ]
-  },
-
   'trade-republic': {
     bonus: null,
     notice: 'Offre personnelle soumise à conditions ; diffusion publique du lien à vérifier.',
@@ -6184,117 +6061,6 @@ const BANK_RESEARCH_UPDATES = {
       ['Réalise les étapes indiquées dans la campagne', 'Approvisionnement, commande de carte et achats selon les exigences de l’invitation.'],
       ['Respecte la date limite', 'Les récompenses sont normalement versées sous 10 jours ouvrables après validation des étapes.']
     ]
-  },
-
-  
-'hello-bank': {
-  bonus: '130 €',
-  notice: "Offre de parrainage Hello bank! : 80 € pour une première ouverture de compte éligible. Avec Hello Prime, 50 € supplémentaires sous réserve d'effectuer au moins 5 paiements ou retraits par mois pendant les 12 premiers mois entiers. Un avantage distinct de 200 € en bon d'achat peut être proposé pour la mobilité bancaire Hello Start+, selon les conditions de la campagne. Offre non garantie hors période de validité.",
-  officialUrl: 'https://www.hellobank.fr/fr/parrainage/reglement-parrainage/',
-  steps: [
-    ['Reçois une invitation Hello bank!', 'Utilise le lien ou le QR code transmis par ton parrain.'],
-    ['Ouvre ton premier compte éligible', '80 € de prime après validation définitive de l’ouverture.'],
-    ['Choisis Hello Prime pour obtenir le complément', '50 € supplémentaires après 12 mois de conditions d’utilisation de la carte.'],
-    ['Vérifie les avantages de mobilité bancaire', 'Un bon d’achat de 200 € peut être proposé séparément via Hello Start+, sous conditions.']
-  ]
-},
-
-
-  monabanq: {
-    bonus: '280 €',
-    notice: 'Offre de bienvenue pouvant atteindre 280 € pour le filleul ; compte bancaire payant selon la formule choisie.',
-    officialUrl: 'https://www.monabanq.com/fr/parrainage.html',
-    steps: [
-      ['Ouvre un premier compte Monabanq éligible', 'Choisis Pratiq+, Uniq ou Uniq+ via une invitation.'],
-      ['Alimente ton compte de 300 €', '20 € à l’ouverture puis 60 € supplémentaires avec 300 € déposés dans le mois suivant l’ouverture.'],
-      ['Effectue les opérations par carte prévues', 'Le bonus dépend du nombre de paiements et de la campagne appliquée.'],
-      ['Vérifie les autres primes de bienvenue', 'Le total peut atteindre 280 € sous conditions ; le parrainage rapporte généralement 30 ou 50 € au parrain selon la formule.']
-    ]
-  },
-
-  n26: {
-    bonus: null,
-    notice: 'Montant de la prime visible dans l’application N26 du parrain.',
-    officialUrl: 'https://n26.com/fr-fr/invitez-vos-amis',
-    steps: [
-      ['Récupère le code de parrainage N26', 'Disponible dans la rubrique Invitez vos amis de l’application.'],
-      ['Ouvre un compte avec le lien ou le code', 'Le filleul doit finaliser une inscription éligible.'],
-      ['Effectue un achat qualifiant', 'Paiement admissible avec la Mastercard N26.'],
-      ['Attends la validation du parrainage', 'La prime du parrain peut être versée sous 60 jours ouvrés.']
-    ]
-  },
-
-  bunq: {
-    bonus: null,
-    notice: 'Récompenses variables selon l’onglet et l’invitation : carte, intérêts, trading ou mobilité bancaire.',
-    officialUrl: 'https://help.bunq.com/fr-fr/articles/how-can-i-invite-my-friends-to-join-bunq',
-    steps: [
-      ['Choisis une récompense dans bunq', 'Les offres diffèrent entre les onglets Cartes, Épargne, Actions et autres.'],
-      ['Invite un ami par SMS depuis l’application', 'Une invitation par type de récompense et par mois ; jusqu’à 5 invitations mensuelles.'],
-      ['Finalise l’ouverture et la vérification du compte', 'Le filleul doit s’inscrire depuis l’invitation reçue.'],
-      ['Réalise l’opération éligible', 'Par exemple un paiement unique de 50 € pour la carte personnalisée, ou une mobilité bancaire pour certaines primes.']
-    ]
-  },
-
-'distingo-bank': {
-  bonus: '80 €',
-  notice: "Parrainage valable jusqu'au 30/11/2026 : demande du filleul avant 16h, code transmis avant 15h. Premier versement reçu au plus tard le 11/12/2026. Le filleul doit maintenir au moins 10 000 € d'encours pendant les 3 mois suivant l'ouverture. Prime de 80 € versée sous 7 jours après cette période, si le livret reste ouvert. Réservé aux nouveaux clients majeurs fiscalement domiciliés en France.",
-  officialUrl: 'https://distingobank.fr/conditions-des-offres/',
-  steps: [
-    ['Obtiens un code de parrainage DISTINGO', 'Utilise le code personnel transmis par un client existant.'],
-    ['Ouvre ton premier Livret DISTINGO', 'Demande en ligne avant le 30 novembre 2026 à 16h.'],
-    ['Maintiens au moins 10 000 € pendant 3 mois', 'Encours cumulé du livret et des éventuels comptes à terme.'],
-    ['Reçois ta prime de 80 €', 'Versement sous 7 jours après les 3 mois, sous réserve du respect des conditions.']
-  ]
-},
-
-  nickel: {
-    bonus: null,
-displayStatus: 'suspended',
-notice: "Aucune campagne de parrainage active confirmée au 12/11/2026. La dernière campagne officielle retrouvée s'est terminée le 02/03/2026. Les anciennes primes ne sont plus garanties.",
-officialUrl: 'https://nickel.eu/fr/magazine/le-parrainage-nickel-est-de-retour',
-    steps: [
-      ['Vérifie si Nickel a relancé le parrainage', 'La campagne à 5 € par parrainage s’est terminée le 02/03/2026.'],
-      ['Récupère ton code si une campagne est ouverte', 'Les codes peuvent être accessibles dans l’application ou par e-mail.'],
-      ['Fais ouvrir un compte à un nouveau client', 'Inscription en ligne ou chez un buraliste partenaire.'],
-      ['Vérifie les conditions de récompense', 'Le montant, le bénéficiaire et les dates dépendent du règlement de la campagne.']
-    ]
-  },
-
-  sumeria: {
-    bonus: null,
-notice: "Le montant et la nature de la récompense dépendent de la campagne personnelle affichée dans l'application Sumeria. Seul le parrain est normalement récompensé, sauf disposition contraire. Le filleul doit accepter les conditions dans les 7 jours et accomplir les actions demandées avant l'échéance de l'offre.",
-officialUrl: 'https://support.sumeria.eu/l/fr/article/iqxnyfz65u-le-parrainage-dans-l-application-lydia',
-    steps: [
-      ['Vérifie les offres proposées dans Sumeria', 'Une campagne personnelle peut différer des offres publiques.'],
-      ['Consulte les conditions d’éligibilité', 'Vérifie le type de compte et les éventuelles restrictions.'],
-      ['Effectue ton inscription selon les modalités officielles', 'Ne saisis un code que si une offre valide le prévoit.'],
-      ['Contrôle la récompense annoncée', 'Montant, opérations nécessaires et date limite à confirmer.']
-    ]
-  },
-
-  wise: {
-    bonus: null,
-notice: "Le filleul peut bénéficier d'une réduction de frais de transfert ou d'un avantage sur la carte Wise, selon le programme associé au lien d'invitation. La récompense du parrain et les opérations nécessaires varient également. Les conditions exactes sont consultables sur la page personnelle d'invitation.",
-officialUrl: 'https://wise.com/fr/help/articles/77zvWSO4tKdGobXrgHIJAA/comment-fonctionne-le-programme-de-parrainage-standard',
-    steps: [
-      ['Consulte les conditions de ton invitation Wise', 'Les avantages et récompenses peuvent varier selon l’utilisateur.'],
-      ['Ouvre ton compte depuis une invitation éligible', 'Respecte les conditions applicables au nouveau client.'],
-      ['Effectue les opérations qualifiantes', 'Les transferts, montants et délais sont définis par la campagne.'],
-      ['Vérifie l’attribution de la récompense', 'Le montant et la date limite figurent sur la page personnelle d’invitation.']
-    ]
-  },
-
-  'la-banque-postale': {
-    bonus: '70 €',
-    notice: "Offre de parrainage « 20 ans de La Banque Postale » : jusqu'à 70 € pour le filleul, répartis en deux avantages de 50 € et 20 €, sous réserve des conditions propres à chacun. Ouverture d'une Formule de Compte éligible et utilisation du parcours de parrainage officiel. Offre limitée à 5 filleuls par parrain et par an.",
-officialUrl: 'https://parrainage.labanquepostale.fr/',
-    steps: [
-      ['Vérifie ton éligibilité à l’offre anniversaire', 'Le parrain doit participer au programme de parrainage.'],
-      ['Reçois une invitation d’un client La Banque Postale', 'Le parrain complète le formulaire dédié.'],
-      ['Ouvre une Formule de Compte éligible', 'L’ouverture doit respecter le règlement du programme.'],
-      ['Vérifie le versement des récompenses', 'Jusqu’à 70 € pour chacun selon les conditions de l’offre ; maximum de 5 filleuls par an pour le parrain.']
-    ]
   }
 };
 
@@ -6311,14 +6077,7 @@ for (const [slug, details] of Object.entries(BANK_RESEARCH_UPDATES)) {
   Object.assign(offer, {
     ...details,
     verifiedAt: '10/11/2026',
-    draft: ![
-      'monabanq',
-      'n26',
-      'bunq',
-      'revolut',
-      'wise',
-      'la-banque-postale'
-    ].includes(slug)
+draft: slug !== 'revolut'
   });
 }
 
@@ -6375,111 +6134,6 @@ steps: [
     ]
   },
 
-  etoro: {
-    
-bonus: null,
-notice: "Programme de parrainage eToro Europe : récompense de 50 à 500 USD réservée au parrain selon son solde éligible. Le filleul doit être un nouveau client, vérifier son compte, déposer au moins 100 USD et ouvrir des positions d'au moins 100 USD au total dans les 90 jours. Aucune prime directe pour le filleul n'est prévue dans ce règlement. Investir comporte un risque de perte en capital.",
-officialUrl: 'https://www.etoro.com/customer-service/terms-conditions/',
-
-    steps: [
-      [
-        'Vérifie l’éligibilité du programme eToro',
-        'Le règlement européen inclut notamment les résidents français.'
-      ],
-      [
-        'Invite un nouveau client avec ton lien',
-        'Le filleul doit satisfaire aux conditions d’inscription et de qualification du programme.'
-      ],
-      [
-        'Vérifie le palier de récompense du parrain',
-        '50, 100, 200 ou 500 $ selon le solde éligible du parrain et les limites du règlement.'
-      ],
-      [
-        'Attends la validation de la prime',
-        'Le règlement prévoit un crédit au parrain sous 7 jours après satisfaction des conditions.'
-      ]
-    ]
-  },
-
-  shares: {
-    
-bonus: '5 ordres offerts',
-notice: "Le filleul bénéficie de 5 ordres sans frais de transaction, sous réserve des exclusions prévues par Shares. Il doit être majeur, résider en France, ouvrir son premier compte via une invitation et déposer au moins 1 € dans les 7 jours. Avantage non convertible en espèces. Le règlement interdit la publication publique des liens et codes de parrainage.",
-officialUrl: 'https://www.shares.io/fr/terms/referral-free-trades',
-
-    steps: [
-      [
-        'Vérifie ton éligibilité au parrainage Shares',
-        'Le parrain et le filleul doivent résider en France ; le filleul doit être majeur et nouveau client.'
-      ],
-      [
-        'Inscris-toi via un lien ou un code personnel',
-        'Utilise le lien sur le téléphone servant à télécharger l’application Shares.'
-      ],
-      [
-        'Ouvre et vérifie ton compte',
-        'Respecte les conditions d’identification et les exclusions prévues au règlement.'
-      ],
-      [
-        'Vérifie les conditions de récompense',
-        'Le parrain doit notamment avoir accepté le programme et réalisé son premier dépôt.'
-      ]
-    ]
-  },
-
-  yomoni: {
-    
-bonus: '500 €',
-notice: "Offre du 08/09/2026 au 08/12/2026, réservée aux nouveaux clients éligibles. Prime de 100 € dès 5 000 € investis, 200 € dès 25 000 €, 300 € dès 50 000 € et 500 € dès 100 000 €. Première souscription ou transfert éligible en gestion sous mandat. Prime versée après 12 mois si les conditions de conservation sont respectées. Investissement comportant un risque de perte en capital. La publication publique du code peut exclure la prime du parrain.",
-officialUrl: 'https://www.yomoni.fr/legal/parrainage',
-
-    steps: [
-      [
-        'Ouvre ton premier contrat Yomoni éligible',
-        'Assurance-vie, CTO, PEA ou PER en gestion sous mandat, avec code de parrainage valide.'
-      ],
-      [
-        'Effectue ton versement initial',
-        '5 000 € : 100 € ; 25 000 € : 200 € ; 50 000 € : 300 € ; 100 000 € : 500 €.'
-      ],
-      [
-        'Respecte les conditions du contrat',
-        'Dossier complet avant le 09/12/2026, supports éligibles et exposition minimale aux unités de compte ou OPC.'
-      ],
-      [
-        'Conserve ton investissement pour recevoir la prime',
-        'Versement prévu après 12 mois, sous réserve du maintien des conditions. Offre non cumulable.'
-      ]
-    ]
-  },
-
-  ramify: {
-    
-bonus: null,
-displayStatus: 'suspended',
-notice: "Le programme de parrainage Ramify affichait jusqu'à 500 € pour le parrain et le filleul, selon le montant investi. Toutefois, le règlement publié indique une fin de campagne au 31/10/2026. Les conditions d'une éventuelle nouvelle campagne doivent être confirmées avant activation. Les investissements comportent un risque de perte en capital.",
-officialUrl: 'https://www.ramify.fr/parrainage',
-
-    steps: [
-      [
-        'Vérifie l’existence d’une campagne active',
-        'Le règlement détaillé consulté indiquait une validité du 19/08 au 31/10/2026.'
-      ],
-      [
-        'Inscris-toi avec un code de parrainage',
-        'Le code doit être renseigné pendant l’inscription et ne peut pas être ajouté ensuite.'
-      ],
-      [
-        'Investis sur un produit éligible',
-        'Le dernier règlement prévoyait un minimum de 1 000 € et une prime de 50 à 500 € selon le montant investi.'
-      ],
-      [
-        'Respecte les délais et la conservation',
-        'Le règlement prévoit 30 jours pour cumuler les investissements, puis 180 jours de conservation avant validation.'
-      ]
-    ]
-  },
-
   finary: {
     bonus: '1 mois Premium',
 notice: "Le programme officiel prévoit un mois de Finary Premium offert au parrain pour chaque filleul inscrit avec son lien ou code et ayant synchronisé deux établissements financiers distincts. Aucun avantage systématique pour le filleul n'est confirmé par ce règlement. Les mois offerts sont soumis aux conditions d'abonnement et de facturation.",
@@ -6521,11 +6175,7 @@ if (['boursobank', 'fortuneo', 'revolut'].includes(slug)) {
   Object.assign(offer, {
     ...details,
     verifiedAt: '10/11/2026',
-    draft: [
-      'trading212',
-      'shares',
-      'ramify'
-    ].includes(slug)
+draft: slug === 'trading212'
   });
 }
 
@@ -6580,108 +6230,6 @@ officialUrl: 'https://help.swissborg.com/hc/fr-fr/articles/360010649897-Programm
         'Jusqu’à 50 € chacun via le programme classique. La cagnotte ajoute 20 € chacun seulement si 150 parrainages qualifiés sont atteints.'
       ]
     ]
-  },
-
-  bitvavo: {
-    bonus: null,
-    notice: "Le bonus du filleul dépend de la campagne disponible dans le Campaign Hub Bitvavo. Il peut être versé en euros ou en cryptomonnaies. Le filleul doit créer son premier compte avec le code de parrainage, vérifier son identité et son compte bancaire, puis effectuer les dépôts ou transactions demandés dans les délais. Le code ne peut pas être ajouté après l'inscription. Le bonus est normalement crédité sous 48 heures après validation des conditions.",
-officialUrl: 'https://support.bitvavo.com/hc/fr/articles/4405239714577-Comment-fonctionne-le-Programme-de-parrainage-d-amis-Bitvavo',
-    steps: [
-      [
-        'Vérifie la campagne disponible sur Bitvavo',
-        'Le montant, les pays éligibles et les objectifs sont indiqués dans le Campaign Hub.'
-      ],
-      [
-        'Crée ton premier compte avec un code parrain',
-        'Réservé aux nouveaux clients majeurs, sous conditions de résidence et de vérification.'
-      ],
-      [
-        'Effectue le dépôt et les transactions demandés',
-        'Les dépôts en euros comptent ; les dépôts crypto et les transactions via API ne comptent pas.'
-      ],
-      [
-        'Vérifie le versement et le blocage éventuel',
-        'Les primes peuvent être bloquées au retrait pendant 180 jours, sauf disposition contraire de la campagne.'
-      ]
-    ]
-  },
-
-  kraken: {
-    
-bonus: '20 €',
-notice: "Programme de parrainage Kraken accessible en France. Le filleul doit créer son premier compte via l'application Kraken avec le lien ou le code d'invitation, vérifier son identité, déposer des fonds éligibles et effectuer le volume de trading demandé dans les 30 jours. Le montant de référence est de 20 € pour une offre en euros, mais les conditions et la récompense exactes sont celles affichées dans l'application. Versement généralement sous 21 jours après validation.",
-officialUrl: 'https://support.kraken.com/fr/articles/kraken-app-referral-program',
-
-    steps: [
-      [
-        'Récupère une invitation depuis l’application Kraken',
-        'Le parrain doit posséder un compte vérifié et être éligible au programme.'
-      ],
-      [
-        'Crée ton premier compte via l’application',
-        'Utilise le lien de parrainage ; les comptes existants ou multiples sont exclus.'
-      ],
-      [
-        'Dépose de l’argent puis achète des cryptos',
-        'Les montants minimaux de dépôt et de trading sont indiqués dans l’application.'
-      ],
-      [
-        'Vérifie la récompense attribuée',
-        'Parrain et filleul peuvent être récompensés après validation de toutes les conditions.'
-      ]
-    ]
-  },
-
-  bitpanda: {
-    
-bonus: '100 €',
-notice: "Jusqu'à 100 € pour le filleul et 100 € pour le parrain, selon cinq paliers cumulables d'achats de cryptomonnaies ou de Bitpanda Crypto Indices. Premier bonus de 5 € dès 500 € d'achats éligibles, puis 15 € au total dès 1 000 €, 30 € dès 2 000 €, 60 € dès 5 000 € et 100 € dès 10 000 €. Les ventes, swaps et autres actifs ne comptent pas. Récompenses sous forme de bons d'achat crédités sur le portefeuille fiat. Risque de perte en capital.",
-officialUrl: 'https://www.bitpanda.com/fr/tell-a-friend',
-
-    steps: [
-      [
-        'Inscris-toi avec un lien Bitpanda',
-        'Nouveau client uniquement ; termine la vérification et conserve les cookies nécessaires au suivi.'
-      ],
-      [
-        'Atteins 500 € puis 1 000 € d’achats',
-        '500 € : +5 € chacun ; 1 000 € : +10 € supplémentaires chacun.'
-      ],
-      [
-        'Poursuis les paliers d’investissement',
-        '2 000 € : +15 € ; 5 000 € : +30 € ; 10 000 € : +40 € supplémentaires chacun.'
-      ],
-      [
-        'Reçois jusqu’à 100 € chacun',
-        'Les primes sont créditées sous forme de bons dans le portefeuille fiat. Ventes, swaps et trading sur marge exclus.'
-      ]
-    ]
-  },
-
-  'crypto-com': {
-    
-bonus: '65 $',
-notice: "Programme de parrainage de l'application Crypto.com pour les utilisateurs éligibles en France : jusqu'à 65 USD chacun pour le parrain et le filleul. Le filleul doit s'inscrire avec le code ou le lien, vérifier son identité et atteindre les paliers de volume de transactions dans les 30 jours suivant la validation KYC. Les récompenses dépendent du volume atteint. Le programme de bienvenue sans parrainage est distinct et non cumulable. Les cryptomonnaies comportent un risque de perte en capital.",
-officialUrl: 'https://help.crypto.com/fr/collections/1802537-programme-de-parrainage',
-
-    steps: [
-      [
-        'Choisis le programme Crypto.com adapté',
-        'Les conditions diffèrent entre l’application Crypto.com et Crypto.com Exchange.'
-      ],
-      [
-        'Inscris-toi avec un code de parrainage',
-        'Saisis le code pendant l’inscription et effectue la vérification d’identité.'
-      ],
-      [
-        'Vérifie les opérations nécessaires',
-        'Les exigences et le montant dépendent du programme actif et de la région.'
-      ],
-      [
-        'Choisis entre parrainage et bonus de bienvenue',
-        'Les deux programmes ne sont pas cumulables pour un même nouveau compte. Vérifie la meilleure offre avant inscription.'
-      ]
-    ]
   }
 };
 
@@ -6722,33 +6270,7 @@ officialUrl: 'https://intercom-help.eu/fr-igraal/fr/articles/471530-quels-sont-l
     ]
   },
 
-  widilo: {
-    bonus: '3 €',
-notice: "Le guide officiel Widilo annonce 3 € de bienvenue pour le filleul, crédités après validation de son premier cashback, et 3 € pour le parrain. Des offres plus récentes peuvent proposer un montant différent : vérifier la prime affichée lors de l'inscription. Le filleul doit utiliser le lien dès la création du compte. Le programme de parrainage est réservé à un cadre privé entre connaissances, amis ou proches.",
-officialUrl: 'https://www.widilo.fr/faq/le-parrainage/comment-fonctionne-le-parrainage',
-
-    steps: [
-      ['Inscris-toi avec le lien Widilo d’un proche', 'L’inscription doit impérativement être réalisée depuis le lien de parrainage.'],
-      ['Active une offre de cashback', 'Choisis un marchand partenaire et respecte ses conditions.'],
-      ['Effectue un premier achat éligible', 'La commande ne doit pas être annulée ou remboursée.'],
-      ['Reçois ton bonus de 3 €', 'Le bonus du filleul et celui du parrain sont validés après le premier cashback confirmé.']
-    ]
-  },
-
-  ebuyclub: {
-    
-bonus: '3 €',
-notice: "Le filleul bénéficie de 3 € de bonus d'inscription, selon les conditions de l'offre. Le parrain reçoit 3 € après validation d'un premier cashback éligible du filleul : achat en ligne d'au moins 10 € HT, ou achat en magasin ou bon d'achat d'au moins 40 €. Le parrain perçoit également 10 % des gains cashback validés du filleul à vie.",
-officialUrl: 'https://www.ebuyclub.com/parrainage',
-
-    steps: [
-      ['Inscris-toi sur eBuyClub via une invitation', 'Le parrainage doit être correctement associé à ton nouveau compte.'],
-      ['Active un cashback ou achète un bon éligible', 'Les achats en ligne et certains bons d’achat ou achats en magasin sont admissibles.'],
-      ['Respecte les seuils de qualification', '10 € HT pour un premier cashback en ligne ; 40 € pour certains achats de bons ou en magasin.'],
-      ['Attends la validation des récompenses', 'Le parrain reçoit 3 € puis 10 % des cashbacks validés à vie ; le filleul bénéficie de son offre de bienvenue.']
-    ]
-  },
-
+ 
   joko: {
     
 bonus: '5 €',
@@ -6761,129 +6283,6 @@ officialUrl: 'https://support.joko.com/fr/articles/200502-comment-fonctionne-le-
       ['Collecte au moins 5 € de cashback', 'Le seuil de 5 € déclenche la validation du parrainage.'],
       ['Récupère tes 5 € de bienvenue', 'Le parrain reçoit 10 € puis 10 % du cashback éligible pendant un an. Limite habituelle de 20 filleuls.']
     ]
-  },
-
-  rakuten: {
-    
-bonus: '7 € de réduction',
-notice: "Le filleul reçoit un bon de réduction de 7 € après inscription et validation de son premier achat. Le bon est utilisable sur une commande d'au moins 20 € hors frais de port, pendant un an, et n'est pas cumulable avec d'autres promotions Rakuten. Le parrain reçoit également un bon de 7 €, utilisable dès 10 € d'achat. Réservé aux nouveaux membres éligibles, distincts du parrain et de son foyer.",
-officialUrl: 'https://fr.shopping.rakuten.com/help/r_sponsorship/popup/true',
-
-    steps: [
-      ['Reçois une invitation Rakuten', 'Le filleul doit être nouveau membre et distinct du foyer du parrain.'],
-      ['Inscris-toi depuis le lien de parrainage', 'Le suivi du parrainage doit être conservé, notamment grâce aux cookies.'],
-      ['Effectue ton premier achat sur Rakuten', 'La relation de parrainage est validée après cette première commande.'],
-      ['Utilise ton bon de réduction de 7 €', 'Minimum de 20 € d’achat pour le filleul, 10 € pour le parrain ; validité d’un an et non-cumul avec d’autres promotions.']
-    ]
-  },
-
-  poulpeo: {
-    
-bonus: '5 €',
-notice: "Le filleul reçoit 5 € de bienvenue lors de son inscription avec le code de parrainage. Le parrain reçoit 3 € après validation des premiers cashbacks du filleul, sur une commande totale de 20 € TTC ou un cashback issu d'une boutique de services. Il reçoit ensuite 10 % des gains cashback du filleul à vie, ou 15 % s'il est membre Poulpeo+.",
-officialUrl: 'https://support.poulpeo.com/hc/fr/articles/4402777024401-Qu-est-ce-que-j-y-gagne-Quels-sont-les-avantages',
-
-    steps: [
-      ['Inscris-toi avec un code parrain Poulpeo', 'Vérifie que le code est correctement enregistré pendant ton inscription.'],
-      ['Active ton premier cashback', 'Passe par Poulpeo pour effectuer une commande chez un marchand partenaire.'],
-      ['Respecte les conditions de validation', 'Pour le bonus fixe du parrain : achat total de 20 € TTC minimum dans les 120 jours, ou cashback éligible d’un service.'],
-      ['Profite de tes 5 € de bienvenue', 'Le parrain reçoit 3 € à la validation, puis 10 % de tes cashbacks à vie, ou 15 % avec Poulpeo+.']
-    ]
-  },
-
-  shopmium: {
-    
-bonus: '2 €',
-notice: "2 € de bonus Shopmium pour le filleul et le parrain après validation de la première demande de remboursement du filleul. Le filleul doit être un nouveau membre, majeur et résidant en France métropolitaine, puis saisir le code de parrainage lors de son inscription dans l'application mobile. Le bonus est crédité dans une cagnotte utilisable sur les remboursements Shopmium, et non versé directement en espèces. Le parrain et le filleul doivent utiliser des comptes bancaires ou PayPal distincts.",
-officialUrl: 'https://support.shopmium.com/hc/fr-fr/articles/31923988168595-Comment-parrainer-un-ami',
-
-    steps: [
-      ['Télécharge l’application Shopmium', 'Le code de parrainage doit être saisi dans l’application mobile lors de l’inscription.'],
-      ['Renseigne le code de ton parrain', 'Le parrain et le filleul ne doivent pas partager le même compte bancaire ou PayPal.'],
-      ['Achète un produit éligible à une offre Shopmium', 'Conserve le justificatif demandé et effectue une demande de remboursement.'],
-      ['Débloque 2 € de bonus chacun', 'Le premier remboursement doit être validé ; le bonus complète une demande de remboursement ultérieure.']
-    ]
-  },
-
-  naomi: {
-    
-bonus: '3 €',
-notice: "3 € offerts au filleul et 2 € au parrain après validation du parrainage. Le filleul doit s'inscrire avec le code personnel de son parrain, puis effectuer un premier achat éligible chez un partenaire Naomi. Le parrainage est validé lorsque le premier gain partenaire apparaît dans la cagnotte du filleul. Les récompenses sont créditées dans l'application Naomi.",
-officialUrl: 'https://naomi.fr/comment-booster-ma-cagnotte/',
-
-    steps: [
-      ['Télécharge Naomi et crée ton compte', 'Renseigne le code de parrainage d’un proche lors de l’inscription.'],
-      ['Accède aux bons d’achat disponibles', 'Choisis une enseigne partenaire proposant des bons d’achat.'],
-      ['Achète un premier bon d’achat', 'Le programme ne précise pas de montant minimum pour cet achat.'],
-      ['Reçois tes 3 € de récompense', 'Le bonus est attribué immédiatement après la commande ; le parrain reçoit 2 €. Comptes bancaires joints exclus.']
-    ]
-  },
-
-  'capital-koala': {
-    
-bonus: '5 €',
-notice: "5 € de bonus pour le filleul lors de son inscription via un lien de parrainage éligible. Le filleul doit créer son compte Capital Koala et enregistrer l'IBAN du livret d'épargne de son enfant dans la rubrique des bénéficiaires pour valider le parrainage. L'adhésion à une KOAlition familiale ne donne pas droit au bonus. Les sommes de parrainage ne sont pas directement encaissables en espèces : elles participent au dispositif d'épargne destiné aux bénéficiaires.",
-officialUrl: 'https://new.capitalkoala.com/faq',
-
-    draft: true,
-    steps: [
-      ['Inscris-toi sur Capital Koala', 'Crée ton compte et désigne un bénéficiaire pour l’épargne.'],
-      ['Utilise une invitation personnelle', 'Le programme distingue les parrainages des invitations à rejoindre une KOAlition familiale.'],
-      ['Enregistre l’IBAN du livret du bénéficiaire', 'Cette étape est nécessaire pour valider les bonus de parrainage.'],
-      ['Accumule du cashback sur tes achats', 'Virement vers le livret à partir de 20 € de remboursements validés, sous conditions ; les bonus ne sont pas directement encaissables.']
-    ]
-  },
-
-  topcashback: {
-    
-
-bonus: '10 €',
-displayStatus: 'suspended',
-notice: "La campagne de parrainage à 10 € du 11 au 12 novembre 2026 est arrivée à son terme. Une autre campagne est mentionnée dans les anciennes conditions enregistrées, mais son montant et sa validité doivent être confirmés avant réactivation.",
-steps: [
-  [
-    'Consulte les conditions officielles',
-    'Vérifie la campagne de parrainage actuellement applicable.'
-  ],
-  [
-    'Vérifie le montant du bonus',
-    'Le montant pour le filleul peut différer de celui du parrain.'
-  ],
-  [
-    'Respecte les conditions de validation',
-    'Les seuils de cashback et les délais dépendent de la campagne.'
-
-  ]
-],
-  },
-
-  wanteeed: {
-    
-bonus: '3 €',
-notice: "3 € offerts au filleul dès son inscription via un lien de parrainage Wanteeed, crédités dans sa cagnotte sans achat préalable. Le parrain reçoit également 3 €, confirmés après validation du premier cashback du filleul. Retrait possible à partir de 20 € de cashback confirmé, par virement bancaire. Un seul compte autorisé par personne et auto-parrainage interdit.",
-officialUrl: 'https://wanteeed.com/fr/info/mentions-legales',
-
-    draft: true,
-    
-steps: [
-  [
-    'Inscris-toi avec un lien de parrainage Wanteeed',
-    'Crée ton compte depuis le lien personnel du parrain.'
-  ],
-  [
-    'Reçois 3 € dans ta cagnotte',
-    'Le bonus de bienvenue est crédité dès ton inscription, sans achat.'
-  ],
-  [
-    'Active le cashback lors de tes achats',
-    'Installe l’extension ou utilise Wanteeed chez les marchands partenaires.'
-  ],
-  [
-    'Retire tes gains à partir de 20 €',
-    'Demande un virement bancaire après confirmation des cashbacks éligibles.'
-  ]
-],
-
   }
 };
 
@@ -7634,14 +7033,6 @@ for (const [key, update] of Object.entries(PUBLIC_AID_UPDATES)) {
 console.log('[AIDES] Configurations des 12 fiches chargées.');
 
 
-Object.assign(REFERRAL_OFFERS['┃distingo-bank'], {
-  signupUrl: 'https://distingobank.fr/ouvrir-livret-epargne/'
-});
-
-Object.assign(REFERRAL_OFFERS['┃sumeria'], {
-  signupUrl: 'https://sumeria.eu/'
-});
-
 
 
 const REFERRAL_LOGO_NAMES = {
@@ -7677,13 +7068,8 @@ function getReferralLogo(offer) {
 
 
 const REFERRAL_EMOJI_ALIASES = {
-  'hello-bank': 'hellobank',
   'trade-republic': 'traderepublic',
-  'la-banque-postale': 'labanquepostale',
-  'distingo-bank': 'distingobank',
   'pass-culture': 'passculture',
-  'crypto-com': 'cryptocom',
-  'capital-koala': 'capitalkoala',
 
   // Aides de l'État
   'prime-activité': 'primeactivite',
@@ -7975,11 +7361,32 @@ async function performReferralPanelSync(guild) {
     error.message
   );
 });
-  const configKey = 'referralPanelMessages';
-  const saved = await getConfigValue(configKey, {});
-  const messageIds = { ...saved };
-  const savedLinks = await getConfigValue('referralCustomLinks', {});
-  const savedCodes = await getConfigValue('referralCustomCodes', {});
+const configKey = 'referralPanelMessages';
+
+const filterActiveOffers = data =>
+  Object.fromEntries(
+    Object.entries(data || {}).filter(
+      ([key]) => Object.hasOwn(REFERRAL_OFFERS, key)
+    )
+  );
+
+const saved = filterActiveOffers(
+  await getConfigValue(configKey, {})
+);
+
+const messageIds = { ...saved };
+
+const savedLinks = filterActiveOffers(
+  await getConfigValue('referralCustomLinks', {})
+);
+
+const savedCodes = filterActiveOffers(
+  await getConfigValue('referralCustomCodes', {})
+);
+
+await setConfigValue(configKey, saved);
+await setConfigValue('referralCustomLinks', savedLinks);
+await setConfigValue('referralCustomCodes', savedCodes);
 
 
   for (const [channelName, baseOffer] of Object.entries(REFERRAL_OFFERS)) {
@@ -8005,9 +7412,7 @@ const hasPersonalOffer = Boolean(
 
 
 const campaignEndDates = {
-  'trading212': '2026-11-03T23:59:59+01:00',
-  'ramify': '2026-10-31T23:59:59+01:00',
-  'topcashback': '2026-11-12T23:59:59+01:00'
+  'trading212': '2026-11-03T23:59:59+01:00'
 };
 
 const campaignEnd = campaignEndDates[offer.slug];
@@ -8172,7 +7577,6 @@ await guild.members.fetch(id).catch(err => {
 // ── Embed Leaderboard ──
 function buildLeaderboardContainer({
   sorted,
-  totalInvitesPerMember,
   guildMembersCache,
   playerCount,
   seasonLabel = 'Saison 1',
@@ -8190,17 +7594,6 @@ function buildLeaderboardContainer({
           `-# ᴄᴀʟᴄᴜʟ ᴇɴ ᴄᴏᴜʀꜱ…`
         )
       );
-  }
-
-  // ── TOP INVITER ──
-  let topInviterId = null;
-  let maxInvites = -1;
-
-  for (const [id, invites] of Object.entries(totalInvitesPerMember)) {
-    if (invites > maxInvites) {
-      maxInvites = invites;
-      topInviterId = id;
-    }
   }
 
   const maxRR = Math.max(
@@ -8229,7 +7622,6 @@ const pagePlayers = sorted.slice(
 const lines = pagePlayers.map(([id, data], idx) => {
 
   const globalIndex = startIndex + idx;
-  const invites = totalInvitesPerMember[id] || 0;
 
   // ── BARRE RR ──
   const rawBars =
@@ -8265,7 +7657,6 @@ const lines = pagePlayers.map(([id, data], idx) => {
   `### ${positionDisplay} <@${id}> ` +
   `${rankEmoji ? rankEmoji : ''} ` +
   `**${data.rr || 0}**<:VIDE:1541125087384829962> ` +
-  `**${invites}**<:VIDE:1472667823875559708>  ` +
   `${bar}\u00A0\u00A0\u00A0\u00A0\u2063`
 );
 });
@@ -8319,18 +7710,8 @@ if (page === 0) {
   const openLeaderboardRow = new ActionRowBuilder().addComponents(
 
     new ButtonBuilder()
-      .setCustomId('leaderboard_stats')
-      .setLabel('Mon tracker')
-      .setStyle(ButtonStyle.Secondary),
-
-    new ButtonBuilder()
       .setCustomId('leaderboard_open')
       .setLabel('Classement complet')
-      .setStyle(ButtonStyle.Secondary),
-
-    new ButtonBuilder()
-      .setCustomId('leaderboard_invites')
-      .setLabel('Invitations')
       .setStyle(ButtonStyle.Secondary),
 
     new ButtonBuilder()
@@ -8377,130 +7758,6 @@ if (ephemeralPagination && totalPages > 1) {
   return container;
 }
 
-function buildInvitationsLeaderboardContainer({
-  invitesData,
-  guildMembersCache
-}) {
-
-  const sortedInvites = Object.entries(invitesData)
-    .filter(([id]) => {
-      const member = guildMembersCache.get(id);
-
-      return (
-  member &&
-  !member.user.bot &&
-  Number(invitesData[id]?.invites || 0) > 0
-);
-    })
-    .sort(
-      ([, a], [, b]) =>
-        (b.invites || 0) - (a.invites || 0)
-    )
-    .slice(0, 10);
-
-  const monthLabel =
-    new Intl.DateTimeFormat('fr-FR', {
-      timeZone: 'Europe/Paris',
-      month: 'long'
-    })
-      .format(new Date())
-      .toUpperCase();
-
-      const smallMonthLabel =
-  toSmallCaps(monthLabel);
-
-  const participantCount =
-  Object.entries(invitesData).filter(
-    ([id, data]) => {
-      const member =
-        guildMembersCache.get(id);
-
-      return (
-        member &&
-        !member.user.bot &&
-        (data.invites || 0) > 0
-      );
-    }
-  ).length;
-
-
-const lines = sortedInvites.map(
-  ([id, data], index) => {
-
-    const position =
-      index === 0
-        ? '<:TopInviter:1465747415670984862>'
-        : `#${index + 1}`;
-
-    const invites =
-      data.invites || 0;
-
-    return (
-      `### ${position} <@${id}>  ` +
-      `**${invites} invitation${invites > 1 ? 's' : ''}**`
-    );
-  }
-);
-
-const headerSection =
-  new SectionBuilder()
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `## <:VIDE:1493046347337699499> TOP INVITATIONS ${smallMonthLabel}\n` +
-        `-# ᴅᴇʀɴɪᴇʀᴇ ᴍɪꜱᴇ ᴀ ᴊᴏᴜʀ : <t:${Math.floor(Date.now() / 1000)}:R>\n` +
-        `-# ᴊᴏᴜᴇᴜʀꜱ ᴘᴀʀᴛɪᴄɪᴘᴀɴᴛꜱ : \`${participantCount}\`\n` +
-        `-# ᴄᴀꜱʜᴘʀɪᴢᴇ ᴅᴜ ᴍᴏɪꜱ : <:VIDE:1469100224289968242> ᴀ ᴅᴇꜰɪɴɪʀ`
-      )
-    )
-    .setThumbnailAccessory(
-      new ThumbnailBuilder()
-        .setURL(
-          'attachment://leaderboard-icon.png'
-        )
-    );
-
-const container =
-  new ContainerBuilder()
-    .setAccentColor(EMBED_COLOR)
-    .addSectionComponents(headerSection)
-    .addSeparatorComponents(
-      new SeparatorBuilder()
-        .setSpacing(
-          SeparatorSpacingSize.Large
-        )
-    );
-
-if (!lines.length) {
-
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(
-      '-# Aucune invitation enregistrée ce mois-ci'
-    )
-  );
-
-} else {
-
-  for (let i = 0; i < lines.length; i++) {
-
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        lines[i]
-      )
-    );
-
-    if (i < lines.length - 1) {
-      container.addSeparatorComponents(
-        new SeparatorBuilder()
-          .setSpacing(
-            SeparatorSpacingSize.Large
-          )
-      );
-    }
-  }
-}
-
-return container;
-}
 async function buildClipsLeaderboardContainer(guild) {
 
   const monthKey =
@@ -8927,7 +8184,6 @@ async function getMonthlyAnnouncementStatus(monthKey) {
     `monthlyAnnouncements_${monthKey}`,
     {
       rr: null,
-      invites: null,
       clip: null
     }
   );
@@ -8974,14 +8230,13 @@ async function saveMonthlySnapshot(guild, monthKey) {
   // Ne jamais écraser une sauvegarde déjà figée.
   if (existing) return existing;
 
-  const [players, invitations, clips] = await Promise.all([
-    Points.find({}).lean(),
-    Invite.find({}).lean(),
-    Clip.find({
-      guildId: guild.id,
-      monthKey
-    }).lean()
-  ]);
+const [players, clips] = await Promise.all([
+  Points.find({}).lean(),
+  Clip.find({
+    guildId: guild.id,
+    monthKey
+  }).lean()
+]);
 
   const snapshot = {
     monthKey,
@@ -8994,12 +8249,6 @@ async function saveMonthlySnapshot(guild, monthKey) {
       games: p.games ?? 0,
       wins: p.wins ?? 0,
       timeouts: p.timeouts ?? 0
-    })),
-
-    invitations: invitations.map(i => ({
-      inviterId: i.inviterId,
-      invites: i.invites ?? 0,
-      members: i.members ?? []
     })),
 
     clips: clips.map(c => ({
@@ -9015,7 +8264,6 @@ async function saveMonthlySnapshot(guild, monthKey) {
 
   if (
   !Array.isArray(snapshot.players) ||
-  !Array.isArray(snapshot.invitations) ||
   !Array.isArray(snapshot.clips)
 ) {
   throw new Error(
@@ -9184,28 +8432,7 @@ const pointsData = Object.fromEntries(
   ])
 );
 
-const invitesData = Object.fromEntries(
-  monthlySnapshot.invitations.map(invite => [
-    invite.inviterId,
-    {
-      invites: invite.invites,
-      members: invite.members
-    }
-  ])
-);
-
-    const totalInvitesPerMember = {};
-
-    for (const inviterId in invitesData) {
-      totalInvitesPerMember[inviterId] =
-        invitesData[inviterId].invites || 0;
-    }
-
-    const sorted = sortLeaderboardPlayers(
-      pointsData,
-      totalInvitesPerMember,
-      guild.members.cache
-    );
+const sorted = sortLeaderboardPlayers(pointsData);
 
     const leaderboardWinner =
   sorted.find(([, player]) =>
@@ -9239,28 +8466,7 @@ const clipWinner =
         (a.likes?.length || 0)
     )[0] || null;
 
-    // ==============================
-    // INVITATIONS
-    // ==============================
-
-    let topInviterId = null;
-    let maxInvites = -1;
-
-    for (const [inviterId, data] of Object.entries(invitesData)) {
-      const member = guild.members.cache.get(inviterId);
-
-      // Ignore les personnes qui ne sont plus sur le serveur
-      if (!member || member.user.bot) {
-        continue;
-      }
-
-      const invites = data.invites || 0;
-
-      if (invites > maxInvites) {
-        maxInvites = invites;
-        topInviterId = inviterId;
-      }
-    }
+  
 
     const [seasonYear, seasonMonth] =
       monthKey.split('-').map(Number);
@@ -9364,63 +8570,6 @@ await markMonthlyAnnouncementSent(
 );
 
     }
-
-    // ==============================
-    // MESSAGE TOP INVITEUR
-    // ==============================
-
-        if (
-      topInviterId &&
-      maxInvites > 0 &&
-      !announcementStatus.invites
-    ) {
-      const inviterMember =
-        guild.members.cache.get(topInviterId);
-
-        const inviterAvatar = inviterMember
-  ? await getPermanentAvatar(inviterMember.user)
-  : null;
-
-      const invitationWinnerContainer =
-        new ContainerBuilder()
-          .setAccentColor(EMBED_COLOR)
-
-          .addSectionComponents(
-            new SectionBuilder()
-              .addTextDisplayComponents(
-                new TextDisplayBuilder().setContent(
-                  `## ${BADGES.TOP_INVITER} TOP INVITATIONS\n` +
-`-# **${inviterMember?.user.tag || 'Utilisateur inconnu'}** (<@${topInviterId}>)\n` +
-`-# Termine la saison en tête avec **${maxInvites} invitation${maxInvites > 1 ? 's' : ''}**`
-                )
-              )
-
-              .setThumbnailAccessory(
-  new ThumbnailBuilder().setURL(
-    inviterAvatar?.url ||
-    guild.iconURL({
-      size: 256
-    })
-  )
-)
-          );
-
-      const invitationWinnerMessage = await sendActivityMessage(guild, {
-  components: [invitationWinnerContainer],
-  ...(inviterAvatar?.file ? { files: [inviterAvatar.file] } : {}),
-  flags: MessageFlags.IsComponentsV2
-});
-
-if (!invitationWinnerMessage) {
-  throw new Error('Impossible d’envoyer l’annonce du top invitations');
-}
-await markMonthlyAnnouncementSent(
-  monthKey,
-  'invites',
-  invitationWinnerMessage
-);
-
-}
 
 // ==============================
 // MESSAGE CLIP DU MOIS
@@ -9540,11 +8689,7 @@ if (clipWinner && !announcementStatus.clip) {
 
 
     }
-    if (
-  !leaderboardWinner &&
-  !(topInviterId && maxInvites > 0) &&
-  !clipWinner
-) {
+if (!leaderboardWinner && !clipWinner) {
   console.log(
     `ℹ️ Aucun gagnant éligible pour ${monthKey} — clôture autorisée`
   );
@@ -9552,10 +8697,9 @@ if (clipWinner && !announcementStatus.clip) {
     const finalStatus =
       await getMonthlyAnnouncementStatus(monthKey);
 
-    const allSent =
-      (!leaderboardWinner || !!finalStatus.rr) &&
-      (!(topInviterId && maxInvites > 0) || !!finalStatus.invites) &&
-      (!clipWinner || !!finalStatus.clip);
+const allSent =
+  (!leaderboardWinner || !!finalStatus.rr) &&
+  (!clipWinner || !!finalStatus.clip);
 
     if (!allSent) {
       console.warn(
@@ -9584,6 +8728,60 @@ if (clipWinner && !announcementStatus.clip) {
 }
 }
 
+async function migrateExistingPPPlayers(guild) {
+  const migrationKey = `ppRoleMigrationV1_${guild.id}`;
+
+  if (await getConfigValue(migrationKey, false)) return;
+
+  const role = await guild.roles.fetch(ROLE_JOUEUR_PP);
+
+  if (!role) {
+    throw new Error('Rôle Joueur PP introuvable.');
+  }
+
+  const riotUsers = await RiotUser.find({}).lean();
+  const members = await guild.members.fetch();
+
+  let migrated = 0;
+  let errors = 0;
+
+  for (const riotUser of riotUsers) {
+    const member = members.get(riotUser.userId);
+
+    if (!member || member.user.bot) continue;
+    if (!riotUser.pseudo?.trim()) continue;
+    if (!getMemberRankKey(member)) continue;
+    if (
+  member.roles.cache.has(ROLE_JOUEUR_PP) &&
+  member.roles.cache.has(ROLE_VALORANT)
+) continue;
+
+    try {
+   await member.roles.add(
+  [ROLE_JOUEUR_PP, ROLE_VALORANT],
+  'Migration des anciens joueurs VALORANT'
+);
+
+      migrated++;
+    } catch (err) {
+      errors++;
+
+      console.error(
+        `❌ Migration PP impossible pour ${member.id} :`,
+        err.message
+      );
+    }
+  }
+
+  if (errors === 0) {
+    await setConfigValue(migrationKey, true);
+  }
+
+  console.log(
+    `✅ Migration PP : ${migrated} joueurs migrés, ${errors} erreurs`
+  );
+}
+
 client.once(Events.ClientReady, async () => {
 
   const colors = {
@@ -9599,6 +8797,12 @@ client.once(Events.ClientReady, async () => {
   try {
   
 await initMongo();
+
+try {
+  await migrateExistingPPPlayers(guild);
+} catch (err) {
+  console.error('❌ Migration des joueurs PP :', err);
+}
 
 try {
   await testTmdbConnection();
@@ -9788,12 +8992,11 @@ client.on(Events.UserUpdate, async (oldUser, newUser) => {
   await syncServerTagRole(newUser.id, newUser);
 });
 
-function sortLeaderboardPlayers(pointsData, totalInvitesPerMember, guildMembersCache) {
+function sortLeaderboardPlayers(pointsData) {
   return Object.entries(pointsData)
-    // Les joueurs sont issus de MongoDB, pas du cache Discord incomplet.
-    // Les comptes sans partie (dont le bot) ne figurent pas au classement RR.
     .filter(([, data]) => Number(data.games || 0) > 0)
     .sort(([idA, a], [idB, b]) => {
+
       // 1. Plus de RR
       const rrDiff = (b.rr || 0) - (a.rr || 0);
       if (rrDiff !== 0) return rrDiff;
@@ -9810,21 +9013,14 @@ function sortLeaderboardPlayers(pointsData, totalInvitesPerMember, guildMembersC
       const winrateDiff = winrateB - winrateA;
       if (winrateDiff !== 0) return winrateDiff;
 
-      // 3. Plus d'invitations
-      const invitesA = totalInvitesPerMember[idA] || 0;
-      const invitesB = totalInvitesPerMember[idB] || 0;
+      // 3. Moins de timeouts
+      const timeoutDiff =
+        (a.timeouts || 0) - (b.timeouts || 0);
 
-      const invitesDiff = invitesB - invitesA;
-      if (invitesDiff !== 0) return invitesDiff;
+      if (timeoutDiff !== 0) return timeoutDiff;
 
-      // 4. Moins de timeouts
-const timeoutDiff =
-  (a.timeouts || 0) - (b.timeouts || 0);
-
-if (timeoutDiff !== 0) return timeoutDiff;
-
-// 5. Ordre stable en cas d'égalité parfaite
-return idA.localeCompare(idB);
+      // 4. Ordre stable
+      return idA.localeCompare(idB);
     });
 }
 
@@ -10054,7 +9250,6 @@ console.log(
 
         const container = buildLeaderboardContainer({
           sorted: [],
-          totalInvitesPerMember: {},
           guildMembersCache: guild.members.cache,
           playerCount: 0
         });
@@ -10220,24 +9415,10 @@ async function updateleaderboardEmbed() {
       return;
     }
 
-    const invitesData = await getAllInvites();
-
-    const totalInvitesPerMember = {};
-
-    for (const inviterId in invitesData) {
-      totalInvitesPerMember[inviterId] =
-        invitesData[inviterId].invites || 0;
-    }
-
     const pointsData = await getAllPoints();
 
     const guild = channel.guild;
-
-const sorted = sortLeaderboardPlayers(
-  pointsData,
-  totalInvitesPerMember,
-  guild.members.cache
-);
+const sorted = sortLeaderboardPlayers(pointsData);
 
     const playerCount = Object.entries(pointsData)
   .filter(([id, data]) =>
@@ -10250,7 +9431,6 @@ console.log('🔎 LEADERBOARD — Avant récupération des membres');
 console.log('🔎 LEADERBOARD ÉTAPE 2 — Construction du container');
     const container = buildLeaderboardContainer({
       sorted,
-      totalInvitesPerMember,
       guildMembersCache: guild.members.cache,
       playerCount,
       page: 0
@@ -12868,52 +12048,23 @@ const REFERRAL_ALLOWED_DOMAINS = {
   '┃boursobank': ['boursobank.com', 'bour.so'],
   '┃fortuneo': ['fortuneo.fr'],
   '┃revolut': ['revolut.com'],
-  '┃hello-bank': ['hellobank.fr'],
-  '┃monabanq': ['monabanq.com'],
-  '┃n26': ['n26.com'],
-  '┃bunq': ['bunq.com'],
-  '┃distingo-bank': ['distingobank.fr'],
-  '┃nickel': ['nickel.eu'],
-  '┃sumeria': ['sumeria.eu', 'lydia-app.com'],
-  '┃wise': ['wise.com'],
-  '┃la-banque-postale': ['labanquepostale.fr'],
 
   '┃trade-republic': ['traderepublic.com', 'trade.re'],
   '┃trading212': ['trading212.com'],
-  '┃etoro': ['etoro.com'],
-  '┃shares': ['shares.io'],
-  '┃yomoni': ['yomoni.fr'],
-  '┃ramify': ['ramify.fr'],
   '┃finary': ['finary.com'],
 
   '┃coinbase': ['coinbase.com'],
   '┃swissborg': ['swissborg.com'],
-  '┃bitvavo': ['bitvavo.com'],
-  '┃kraken': ['kraken.com'],
-  '┃bitpanda': ['bitpanda.com'],
-  '┃crypto-com': ['crypto.com'],
 
   '┃igraal': ['igraal.com', 'igraal.fr'],
-  '┃widilo': ['widilo.fr'],
-  '┃ebuyclub': ['ebuyclub.com'],
   '┃joko': ['hellojoko.app.link'],
-  '┃rakuten': ['rakuten.com', 'rakuten.fr'],
-  '┃poulpeo': ['poulpeo.com'],
-  '┃shopmium': ['shopmium.com'],
-  '┃naomi': ['naomi.fr'],
-  '┃capital-koala': ['capitalkoala.com'],
-  '┃topcashback': ['topcashback.fr'],
-  '┃wanteeed': ['wanteeed.com'],
-
 
   '┃winamax': ['winamax.fr'],
   '┃betclic': ['betclic.fr', 'betclic.onelink.me'],
   '┃unibet': ['unibet.fr'],
   '┃pmu': ['pmu.fr'],
   '┃betsson': ['betsson.fr']
-
 };
-
 const hostname = parsed?.hostname?.toLowerCase();
 
 const allowedDomains = REFERRAL_ALLOWED_DOMAINS[enseigne] || [];
@@ -13248,73 +12399,9 @@ if (!updatedClip) {
 
 }
 
-      if (interaction.customId === 'leaderboard_stats') {
-  return showPlayerStats(interaction);
-}
 
-if (
-  interaction.customId ===
-  'leaderboard_invites'
-) {
 
-  if (!interaction.replied) {
 
-    await interaction.reply({
-      components: [
-        buildSimpleContainer(
-          '⏳ Chargement du classement des invitations...'
-        )
-      ],
-      flags:
-        MessageFlags.Ephemeral |
-        MessageFlags.IsComponentsV2
-    });
-
-  } else {
-
-    await interaction.deferUpdate();
-
-  }
-
-  try {
-  await interaction.guild.members.fetch();
-} catch (err) {
-  console.error(
-    '❌ Chargement des membres impossible :',
-    err
-  );
-
-  return simpleEditReply(
-    interaction,
-    '❌ Impossible de charger le classement des invitations.'
-  );
-}
-
-  const invitesData =
-    await getAllInvites();
-
-  const container =
-    buildInvitationsLeaderboardContainer({
-      invitesData,
-      guildMembersCache:
-        interaction.guild.members.cache
-    });
-
-return interaction.editReply({
-  components: [container],
-  files: [
-    {
-      attachment: path.join(
-        __dirname,
-        'assets',
-        'images',
-        'leaderboard-icon.png'
-      ),
-      name: 'leaderboard-icon.png'
-    }
-  ]
-});
-}
 
 if (
   interaction.customId === 'leaderboard_open' ||
@@ -13352,21 +12439,8 @@ if (
 
   const guild = interaction.guild;
 
-  const invitesData = await getAllInvites();
-  const totalInvitesPerMember = {};
-
-  for (const inviterId in invitesData) {
-    totalInvitesPerMember[inviterId] =
-      invitesData[inviterId].invites || 0;
-  }
-
   const pointsData = await getAllPoints();
-
-  const sorted = sortLeaderboardPlayers(
-    pointsData,
-    totalInvitesPerMember,
-    guild.members.cache
-  );
+const sorted = sortLeaderboardPlayers(pointsData);
 
   const playerCount = Object.entries(pointsData)
     .filter(([id, data]) =>
@@ -13378,7 +12452,6 @@ if (
 
   const container = buildLeaderboardContainer({
     sorted,
-    totalInvitesPerMember,
     guildMembersCache: guild.members.cache,
     playerCount,
     page,
@@ -14447,13 +13520,13 @@ if (
   }
 
 const verifiedRole = interaction.guild.roles.cache.get(
-  ROLE_VERIFIE
+  ROLE_VALORANT
 );
 
   if (!verifiedRole) {
   return simpleEditReply(
     interaction,
-    "⚠️ Le rôle Vérifié n'existe pas"
+    "⚠️ Le rôle VALORANT n'existe pas"
   );
 }
 
@@ -14736,6 +13809,17 @@ if (interaction.isButton()) {
         
 case 'join_game': {
 
+    if (!interaction.member.roles.cache.has(ROLE_JOUEUR_PP)) {
+    await simpleReply(
+      interaction,
+      `Tu dois finaliser ton inscription VALORANT avant de participer à une PP.\n` +
+      `Rends-toi dans <#${ACCUEIL_CHANNEL_ID}>.`
+    );
+
+    await startMemberOnboarding(interaction.member);
+    return;
+  }
+
   if (!game) {
   return simpleReply(
     interaction,
@@ -14991,11 +14075,11 @@ if (game.attackers?.length || game.defenders?.length) {
   );
 
           const verifiedRole =
-  interaction.guild.roles.cache.get(ROLE_VERIFIE);
+  interaction.guild.roles.cache.get(ROLE_JOUEUR_PP);
           if (!verifiedRole) {
   return simpleEditReply(
     interaction,
-    '⚠️ Rôle Vérifié introuvable.'
+    '⚠️ Rôle Joueur PP introuvable.'
   );
 }
 
@@ -15403,10 +14487,10 @@ await simpleEditReply(
     "❌ Cette partie n'est plus disponible."
   );
 }
-  if (!interaction.member.roles.cache.has(ROLE_VERIFIE)) {
+if (!interaction.member.roles.cache.has(ROLE_JOUEUR_PP)) {
   return simpleReply(
     interaction,
-    '❌ Seuls les membres Vérifiés peuvent observer.'
+    '❌ Tu dois finaliser ton inscription VALORANT avant de pouvoir observer une partie.'
   );
 }
 
@@ -15960,7 +15044,7 @@ await thread.send({
 
   const riotButton = new ButtonBuilder()
     .setCustomId('verify_riot')
-    .setLabel(`Me renommer pour débloquer l'accès`)
+    .setLabel('Renseigner mon pseudo VALORANT')
     .setEmoji({ id: '1493378334326001816' })
     .setStyle(ButtonStyle.Primary);
 
@@ -15988,9 +15072,36 @@ await thread.send({
     // MODAL RIOT
     // --------------------------------------
     if (interaction.isModalSubmit() && interaction.customId === 'riot_modal') {
-      if (interaction.replied || interaction.deferred) return;
+  if (interaction.replied || interaction.deferred) return;
 
-      const pseudo = interaction.fields.getTextInputValue('riot_pseudo');
+  if (
+    !interaction.channel?.isThread() ||
+    interaction.channel.parentId !== ACCUEIL_CHANNEL_ID ||
+    interaction.channel.name !== `inscription-${interaction.user.id}`
+  ) {
+    return simpleReply(
+      interaction,
+      '❌ Ce formulaire ne correspond pas à ton inscription VALORANT.'
+    );
+  }
+
+  if (!getMemberRankKey(interaction.member)) {
+    return simpleReply(
+      interaction,
+      '❌ Tu dois d’abord sélectionner ton peak rank.'
+    );
+  }
+
+  const pseudo = interaction.fields
+    .getTextInputValue('riot_pseudo')
+    .trim();
+
+  if (!pseudo) {
+    return simpleReply(
+      interaction,
+      '❌ Ton pseudo ne peut pas être vide.'
+    );
+  }
 
       await setRiotUser(interaction.user.id, { pseudo });
       await interaction.member.setNickname(pseudo).catch(() => {});
@@ -16015,7 +15126,7 @@ const verificationDoneContainer = new ContainerBuilder()
     new TextDisplayBuilder().setContent(
       `## ✅ VÉRIFICATION TERMINÉE\n` +
 `-# Ton pseudo VALORANT a été défini sur **${pseudo}**\n` +
-`-# Tes salons seront débloqués dans quelques secondes`
+`-# Tu pourras participer aux parties personnalisées dans quelques secondes`
     )
   );
 
@@ -16049,15 +15160,14 @@ for (let i = 4; i >= 1; i--) {
 
 await new Promise(resolve => setTimeout(resolve, 1000));
 
-await interaction.member.roles.add(ROLE_VERIFIE).catch(() => {});
-await interaction.member.roles.add(ROLE_NOTIF_PP).catch(() => {});
+await interaction.member.roles.add(ROLE_JOUEUR_PP);
 
 const accessUnlockedContainer = new ContainerBuilder()
   .setAccentColor(EMBED_COLOR)
   .addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      `## ✅ ACCÈS DÉBLOQUÉ\n` +
-`-# Bienvenue sur **VALORANT PP**, amuse-toi bien`
+      `## ✅ INSCRIPTION TERMINÉE\n` +
+`-# Tu peux désormais participer aux parties personnalisées VALORANT`
     )
   );
 
@@ -16085,7 +15195,7 @@ return;
 
   const container = buildLeaderboardContainer({
     sorted: [],
-    totalInvitesPerMember: {},
+
     guildMembersCache: null,
     playerCount: 0
   });
@@ -16405,6 +15515,13 @@ if (
 
   if (affectedGame) {
     if (newState.channelId === affectedGame.waitingVC) {
+
+            if (!newState.member.roles.cache.has(ROLE_JOUEUR_PP)) {
+        await newState.member.voice.disconnect().catch(console.error);
+
+        await startMemberOnboarding(newState.member);
+        return;
+      }
       if (!affectedGame.players.includes(newState.member.id)) {
         if (affectedGame.players.length >= 10) {
           await newState.member.voice.disconnect().catch(() => {});
@@ -16498,13 +15615,31 @@ scheduleRegistrationUpdate(guild, affectedGame);
 });
 
 
+const ppOnboardingLocks = new Set();
+
 async function startMemberOnboarding(member) {
+  if (member.roles.cache.has(ROLE_JOUEUR_PP)) return;
+
+  const key = `${member.guild.id}:${member.id}`;
+
+  if (ppOnboardingLocks.has(key)) return;
+
+  ppOnboardingLocks.add(key);
+
   try {
     const accueilChannel = member.guild.channels.cache.get(ACCUEIL_CHANNEL_ID);
 
     if (accueilChannel) {
-      const thread = await accueilChannel.threads.create({
-        name: `${member.displayName}`,
+  const activeThreads = await accueilChannel.threads.fetchActive();
+
+  const existingThread = activeThreads.threads.find(
+    thread => thread.name === `inscription-${member.id}`
+  );
+
+  if (existingThread) return;
+
+  const thread = await accueilChannel.threads.create({
+        name: `inscription-${member.id}`,
         autoArchiveDuration: 1440,
         type: ChannelType.PrivateThread
       });
@@ -16534,7 +15669,7 @@ async function startMemberOnboarding(member) {
         .setAccentColor(EMBED_COLOR)
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `-# Pour débloquer l'accès au serveur, nous avons besoin de quelques informations\n` +
+            `-# Pour participer aux parties personnalisées VALORANT, nous avons besoin de quelques informations\n` +
 `-# Commence par sélectionner le **plus haut rank que tu as atteint sur VALORANT**`
           )
         );
@@ -16593,9 +15728,13 @@ async function startMemberOnboarding(member) {
     }
 
   } catch (err) {
-    console.error('Erreur thread bienvenue :', err);
+    console.error('Erreur inscription VALORANT :', err);
+  } finally {
+    ppOnboardingLocks.delete(key);
   }
+}
 
+async function handleMemberWelcome(member) {
   const guild = member.guild;
   const cachedInvites = invitesCache.get(guild.id);
 
@@ -16797,24 +15936,6 @@ try {
 }
 
 
-if (usedInvite?.inviter?.id) {
-  try {
-    await incrementInvite(
-      usedInvite.inviter.id,
-      member.id
-    );
-
-    console.log(
-      `✅ Invitation enregistrée : ${member.user.tag} ` +
-      `via ${usedInvite.code}`
-    );
-  } catch (err) {
-    console.error(
-      `❌ Erreur comptage invitation pour ${member.id} :`,
-      err
-    );
-  }
-}
 
 }
 
@@ -16954,7 +16075,12 @@ if (accountAgeDays < MIN_ACCOUNT_AGE_DAYS) {
 
 
 try {
-  await startMemberOnboarding(member);
+  await member.roles.add(
+    ROLE_VERIFIE,
+    'Accueil communautaire'
+  );
+
+  await handleMemberWelcome(member);
 } catch (err) {
   console.error(
     `❌ Erreur arrivée membre ${member.id} :`,
