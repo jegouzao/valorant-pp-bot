@@ -1829,6 +1829,225 @@ async function publishLetterboxdPanel(guild) {
   return message;
 }
 
+// ============================================================
+// LETTERBOXD — MOTEUR DE RÉCUPÉRATION DES FILMS
+// ============================================================
+
+const letterboxdListCache = new Map();
+const letterboxdPendingRequests = new Map();
+
+async function fetchLetterboxdPage(url) {
+  const response = await fetch(url, {
+    headers: {
+      Accept: 'text/html'
+    },
+    signal: AbortSignal.timeout(
+      LETTERBOXD_CONFIG.requestTimeoutMs
+    )
+  });
+
+  if (!response.ok) {
+    throw new Error(
+      `Letterboxd — HTTP ${response.status}`
+    );
+  }
+
+  return cheerio.load(await response.text());
+}
+
+async function fetchLetterboxdList(baseUrl, limit = Infinity) {
+  const cached = letterboxdListCache.get(baseUrl);
+
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.films;
+  }
+
+  if (letterboxdPendingRequests.has(baseUrl)) {
+    return letterboxdPendingRequests.get(baseUrl);
+  }
+
+  const request = (async () => {
+    const films = new Map();
+    const visited = new Set();
+
+    let pageUrl = baseUrl;
+
+    while (pageUrl && films.size < limit) {
+      if (visited.has(pageUrl)) break;
+      visited.add(pageUrl);
+
+      const $ = await fetchLetterboxdPage(pageUrl);
+
+      $('[data-film-slug], [data-item-slug], [data-target-link]')
+        .each((_, element) => {
+          const item = $(element);
+
+          const target =
+            item.attr('data-target-link') || '';
+
+          const slug =
+            item.attr('data-film-slug') ||
+            item.attr('data-item-slug') ||
+            target.match(/\/film\/([^/]+)\//)?.[1];
+
+          if (!slug || !/^[a-z0-9-]+$/i.test(slug)) {
+            return;
+          }
+
+          if (films.has(slug)) return;
+
+          const title =
+            item.attr('data-film-name') ||
+            item.attr('data-item-name') ||
+            item.find('img').attr('alt') ||
+            slug.replace(/-/g, ' ');
+
+          films.set(slug, {
+            slug,
+            title,
+            url: `https://letterboxd.com/film/${slug}/`
+          });
+        });
+
+      const next = $('a.next').first().attr('href');
+
+      pageUrl = next
+        ? new URL(next, pageUrl).href
+        : null;
+
+      if (pageUrl &&
+          new URL(pageUrl).origin !== 'https://letterboxd.com') {
+        throw new Error('Pagination Letterboxd invalide.');
+      }
+
+      if (pageUrl && films.size < limit) {
+        await new Promise(resolve =>
+          setTimeout(resolve, 1200)
+        );
+      }
+    }
+
+    const result = [...films.values()].slice(0, limit);
+
+    if (!result.length) {
+      throw new Error(
+        'Aucun film récupéré depuis Letterboxd.'
+      );
+    }
+
+    if (limit === 500 && result.length !== 500) {
+      throw new Error(
+        `Top 500 incomplet : ${result.length} films récupérés.`
+      );
+    }
+
+    letterboxdListCache.set(baseUrl, {
+      films: result,
+      expiresAt:
+        Date.now() + LETTERBOXD_CONFIG.cacheDurationMs
+    });
+
+    console.log(
+      `[LETTERBOXD] ${result.length} films récupérés — ${baseUrl}`
+    );
+
+    return result;
+  })();
+
+  letterboxdPendingRequests.set(baseUrl, request);
+
+  try {
+    return await request;
+  } finally {
+    letterboxdPendingRequests.delete(baseUrl);
+  }
+}
+
+async function getLetterboxdTop500() {
+  return fetchLetterboxdList(
+    LETTERBOXD_CONFIG.top500Url,
+    500
+  );
+}
+
+async function getLetterboxdWatchlist(username) {
+  const pseudo = username.trim().toLowerCase();
+
+  if (!/^[a-z0-9_]{1,30}$/.test(pseudo)) {
+    throw new Error('Pseudo Letterboxd invalide.');
+  }
+
+  return fetchLetterboxdList(
+    `https://letterboxd.com/${pseudo}/watchlist/`
+  );
+}
+
+function pickRandomLetterboxdFilm(films) {
+  if (!films.length) {
+    throw new Error('Aucun film disponible.');
+  }
+
+  return films[
+    Math.floor(Math.random() * films.length)
+  ];
+}
+
+function buildLetterboxdUsernameModal() {
+  return new ModalBuilder()
+    .setCustomId('letterboxd_watchlist_modal')
+    .setTitle('Ta watchlist Letterboxd')
+    .addComponents(
+      new ActionRowBuilder().addComponents(
+        new TextInputBuilder()
+          .setCustomId('letterboxd_username')
+          .setLabel('Ton pseudo Letterboxd')
+          .setPlaceholder('Exemple : jegouz')
+          .setStyle(TextInputStyle.Short)
+          .setMinLength(1)
+          .setMaxLength(30)
+          .setRequired(true)
+      )
+    );
+}
+
+function buildLetterboxdTestResult(guild, film, source, total) {
+  const emoji =
+    guild.emojis.cache
+      .get(LETTERBOXD_CONFIG.emojiId)
+      ?.toString() || '🎬';
+
+  return new ContainerBuilder()
+    .setAccentColor(EMBED_COLOR)
+
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `# ${emoji} ${film.title}\n` +
+        `-# ${source} · ${total} films disponibles`
+      )
+    )
+
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        'Ton prochain film a été sélectionné aléatoirement.'
+      )
+    )
+
+    .addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setLabel('Voir sur Letterboxd')
+          .setStyle(ButtonStyle.Link)
+          .setURL(film.url)
+      )
+    );
+}
+
 const WATCH_CATEGORY_ID = '1569389053852520658';
 const WATCH_PANEL_CHANNEL_ID = '1569389930713714858';
 const WATCH_PANEL_CONFIG_KEY = 'watchPublicPanel';
@@ -9242,6 +9461,77 @@ client.on('interactionCreate', async (interaction) => {
     // ============================================================
 // LETTERBOXD — INTERACTIONS DISCORD
 // ============================================================
+
+if (
+  interaction.isButton() &&
+  interaction.customId === 'letterboxd_watchlist'
+) {
+  return interaction.showModal(
+    buildLetterboxdUsernameModal()
+  );
+}
+
+if (
+  (
+    interaction.isButton() &&
+    interaction.customId === 'letterboxd_top500'
+  ) ||
+  (
+    interaction.isModalSubmit() &&
+    interaction.customId === 'letterboxd_watchlist_modal'
+  )
+) {
+  await interaction.deferReply({
+    flags: MessageFlags.Ephemeral
+  });
+
+  try {
+    let films;
+    let source;
+
+    if (interaction.isModalSubmit()) {
+      const username =
+        interaction.fields
+          .getTextInputValue('letterboxd_username')
+          .trim()
+          .toLowerCase();
+
+      films = await getLetterboxdWatchlist(username);
+      source = `Watchlist de ${username}`;
+
+    } else {
+      films = await getLetterboxdTop500();
+      source = 'Top 500 Letterboxd';
+    }
+
+    const film = pickRandomLetterboxdFilm(films);
+
+    const container = buildLetterboxdTestResult(
+      interaction.guild,
+      film,
+      source,
+      films.length
+    );
+
+    return interaction.editReply({
+      components: [container],
+      flags: MessageFlags.IsComponentsV2,
+      allowedMentions: { parse: [] }
+    });
+
+  } catch (error) {
+    console.error(
+      '[LETTERBOXD] Erreur de tirage :',
+      error
+    );
+
+    return interaction.editReply({
+      content:
+        'Impossible de récupérer les films pour le moment. ' +
+        'Vérifie ton pseudo si tu utilises une watchlist.'
+    });
+  }
+}
 
 if (
   interaction.isButton() &&
