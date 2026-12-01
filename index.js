@@ -1825,6 +1825,11 @@ function buildWatchMainPanel(guild, count = 0) {
     )
     .addSeparatorComponents(
       new SeparatorBuilder()
+        .setDivider(false)
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+    .addSeparatorComponents(
+      new SeparatorBuilder()
         .setSpacing(SeparatorSpacingSize.Small)
     );
 
@@ -1834,16 +1839,12 @@ function buildWatchMainPanel(guild, count = 0) {
     container
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          `## ${emoji} Tutoriel ${platform.name}\n` +
+          `## ${emoji} ${platform.name}\n` +
           `-# 1. Ouvre le site [${platform.name}](${platform.url}).\n` +
           `-# 2. Configure et filtre ta recherche (${platform.filters}).\n` +
           '-# 3. Trie les annonces de la plus récente à la plus ancienne.\n' +
-          '-# 4. Copie le lien de ta recherche filtrée.'
+          '-# 4. Copie le lien de ta recherche filtrée, puis clique sur le bouton ci-dessous pour le coller.'
         )
-      )
-      .addSeparatorComponents(
-        new SeparatorBuilder()
-          .setSpacing(SeparatorSpacingSize.Small)
       )
       .addActionRowComponents(
         new ActionRowBuilder().addComponents(
@@ -1851,30 +1852,22 @@ function buildWatchMainPanel(guild, count = 0) {
             .setCustomId(`watch_platform_${platform.key}`)
             .setLabel(`Créer une recherche ${platform.name}`)
             .setStyle(ButtonStyle.Secondary)
-            .setEmoji('➕')
         )
       )
       .addSeparatorComponents(
         new SeparatorBuilder()
-          .setDivider(false)
           .setSpacing(SeparatorSpacingSize.Large)
       );
   }
 
-  container
-    .addSeparatorComponents(
-      new SeparatorBuilder()
-        .setSpacing(SeparatorSpacingSize.Small)
+  container.addActionRowComponents(
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId('watch_list')
+        .setLabel('Gérer toutes mes surveillances d’annonces')
+        .setStyle(ButtonStyle.Secondary)
     )
-    .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId('watch_list')
-          .setLabel('Mes recherches')
-          .setStyle(ButtonStyle.Secondary)
-          .setEmoji('📋')
-      )
-    );
+  );
 
   return container;
 }
@@ -1947,6 +1940,67 @@ async function buildWatchPersonalPanel(guild, userId) {
 
     return container;
   }
+
+  for (const search of searches) {
+    const emoji = getWatchEmoji(guild, search.platform);
+    const platform = WATCH_CONFIG.platforms[search.platform].name;
+
+    const statusEmoji = search.paused ? '🟡' : '🟢';
+    const mentionEmoji = search.mentions ? '🔔' : '🔕';
+
+    const searchLink = search.searchUrl
+      ? `[Ouvrir la recherche](${search.searchUrl})`
+      : 'Ancienne recherche';
+
+    container
+      .addSeparatorComponents(
+        new SeparatorBuilder()
+          .setSpacing(SeparatorSpacingSize.Small)
+      )
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `-# ${emoji} ${platform} · <#${search.channelId}> · ${searchLink} · ${statusEmoji} · ${mentionEmoji}`
+        )
+      )
+      .addActionRowComponents(
+        new ActionRowBuilder().addComponents(
+
+          new ButtonBuilder()
+            .setCustomId(`watch_personal_pause_${search._id}`)
+            .setLabel(
+              search.paused
+                ? 'Réactiver'
+                : 'Mettre en pause'
+            )
+            .setStyle(
+              search.paused
+                ? ButtonStyle.Success
+                : ButtonStyle.Danger
+            ),
+
+          new ButtonBuilder()
+            .setCustomId(`watch_personal_mentions_${search._id}`)
+            .setLabel(
+              search.mentions
+                ? 'Désactiver les mentions'
+                : 'Activer les mentions'
+            )
+            .setStyle(
+              search.mentions
+                ? ButtonStyle.Danger
+                : ButtonStyle.Success
+            ),
+
+          new ButtonBuilder()
+            .setCustomId(`watch_personal_delete_${search._id}`)
+            .setLabel('Supprimer')
+            .setStyle(ButtonStyle.Danger)
+        )
+      );
+  }
+
+  return container;
+}
 
   for (const search of searches) {
     const emoji = getWatchEmoji(guild, search.platform);
