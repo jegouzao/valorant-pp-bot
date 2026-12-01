@@ -2104,9 +2104,10 @@ async function buildLetterboxdCastBanner(cast) {
         portrait = await sharp(
           Buffer.from(await response.arrayBuffer())
         )
-          .resize(portraitWidth, portraitHeight, {
-  fit: 'cover',
-  position: 'north'
+.resize(portraitWidth, portraitHeight, {
+  fit: 'contain',
+  position: 'centre',
+  background: '#242429'
 })
           .png()
           .toBuffer();
@@ -2149,35 +2150,69 @@ const renderLabel = async (
   color,
   bold = false
 ) => {
+  const content = String(text || '').trim();
+
+  if (!content) return null;
+
   return sharp({
     text: {
       text: `<span foreground="${color}">` +
         (bold ? '<b>' : '') +
-        escapeXml(text) +
+        escapeXml(content) +
         (bold ? '</b>' : '') +
         '</span>',
       font: `DejaVu Sans ${fontSize}`,
       fontfile: fontFile,
-      width: portraitWidth - 10,
-      height: 32,
+      width: portraitWidth - 16,
       align: 'centre',
+      dpi: 72,
       rgba: true
     }
   }).png().toBuffer();
 };
 
+const actorDisplayName = [
+  actor.name,
+  actor.original_name
+].find(name =>
+  name && /^[\p{Script=Latin}\p{N}\p{P}\s]+$/u.test(name)
+) || actor.name;
+
 const actorName = await renderLabel(
-  shorten(actor.name, 23),
-  23,
-  '#ffffff',
+  shorten(actorDisplayName, 28),
+  19,
+  '#dbdee1',
   true
 );
 
 const characterName = await renderLabel(
-  shorten(actor.character, 26),
-  19,
-  '#b5bac1'
+  shorten(
+    String(actor.character || '')
+      .replace(/\(voice\)/gi, '(voix)'),
+    32
+  ),
+  16,
+  '#949ba4'
 );
+
+const labelLayers = [];
+
+for (const [input, top] of [
+  [actorName, 8],
+  [characterName, 36]
+]) {
+  if (!input) continue;
+
+  const metadata = await sharp(input).metadata();
+
+  labelLayers.push({
+    input,
+    left: Math.floor(
+      (portraitWidth - metadata.width) / 2
+    ),
+    top
+  });
+}
 
 const label = await sharp({
   create: {
@@ -2192,18 +2227,7 @@ const label = await sharp({
     }
   }
 })
-  .composite([
-    {
-      input: actorName,
-      left: 5,
-      top: 8
-    },
-    {
-      input: characterName,
-      left: 5,
-      top: 40
-    }
-  ])
+  .composite(labelLayers)
   .png()
   .toBuffer();
 
@@ -2326,7 +2350,7 @@ const ratingStars = movie.vote_count
       const empty = 5 - full - (half ? 1 : 0);
 
       return '★'.repeat(full) +
-        (half ? '⯨' : '') +
+        (half ? '⯨\u202F' : '') +
         '☆'.repeat(empty);
     })()
   : '☆☆☆☆☆';
@@ -2482,80 +2506,57 @@ if (cast.length) {
     );
   }
 }
-
 // PLATEFORMES DE VISIONNAGE
 
 container.addSeparatorComponents(separator());
-
-addText(
-  '## Où regarder ?\n' +
-  '-# Disponibilités en France'
-);
 
 const providers =
   movie['watch/providers']?.results?.[
     LETTERBOXD_CONFIG.region
   ];
 
-const uniqueProviders = platforms =>
-  [...new Map(
-    platforms.map(p => [p.provider_id, p])
-  ).values()];
-
-const subscription = uniqueProviders(
-  providers?.flatrate || []
-);
-
-const free = uniqueProviders([
+const allProviders = [
+  ...(providers?.flatrate || []),
   ...(providers?.free || []),
-  ...(providers?.ads || [])
-]);
-
-const paid = uniqueProviders([
+  ...(providers?.ads || []),
   ...(providers?.rent || []),
   ...(providers?.buy || [])
-]);
+];
 
-const formatProviders = platforms => {
-  const names = platforms
-    .slice(0, 5)
-    .map(p => p.provider_name)
-    .join(' · ');
+const uniqueProviders = [
+  ...new Map(
+    allProviders.map(provider => [
+      provider.provider_id,
+      provider
+    ])
+  ).values()
+];
 
-  const remaining = platforms.length - 5;
+const providerNames = uniqueProviders
+  .slice(0, 8)
+  .map(provider => provider.provider_name)
+  .join(' · ');
 
-  return names +
-    (remaining > 0 ? ` · +${remaining}` : '');
-};
-
-const providerLines = [];
-
-if (subscription.length) {
-  providerLines.push(
-    '**Abonnement**\n' +
-    formatProviders(subscription)
-  );
-}
-
-if (free.length) {
-  providerLines.push(
-    '**Gratuit**\n' +
-    formatProviders(free)
-  );
-}
-
-if (paid.length) {
-  providerLines.push(
-    '**Location / Achat**\n' +
-    formatProviders(paid)
-  );
-}
+const remainingProviders = Math.max(
+  0,
+  uniqueProviders.length - 8
+);
 
 addText(
-  providerLines.length
-    ? providerLines.join('\n')
-    : '-# Aucune disponibilité renseignée.'
+  '## Où regarder ?\n' +
+  '-# Disponibilités en France\n' +
+  (
+    providerNames
+      ? `-# ${providerNames}` +
+        (
+          remainingProviders
+            ? ` · +${remainingProviders}`
+            : ''
+        )
+      : '-# Aucune disponibilité renseignée.'
+  )
 );
+
 
   // BANDE-ANNONCE
 
