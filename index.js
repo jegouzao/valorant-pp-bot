@@ -2184,8 +2184,8 @@ const actorDisplayName = [
 ) || actor.name;
 
 const actorName = await renderLabel(
-  shorten(actorDisplayName, 22),
-  16,
+  shorten(actorDisplayName, 28),
+  14,
   '#dbdee1',
   true
 );
@@ -2194,19 +2194,17 @@ const characterName = await renderLabel(
   shorten(
     String(actor.character || '')
       .replace(/\(voice\)/gi, '(voix)'),
-    24
+    28
   ),
-  13,
+  12,
   '#949ba4',
   true
 );
 
 const labelLayers = [];
+let currentTop = 4;
 
-for (const [input, top] of [
-[actorName, 6],
-[characterName, 28]
-]) {
+for (const input of [actorName, characterName]) {
   if (!input) continue;
 
   const metadata = await sharp(input).metadata();
@@ -2216,8 +2214,10 @@ for (const [input, top] of [
     left: Math.floor(
       (portraitWidth - metadata.width) / 2
     ),
-    top
+    top: currentTop
   });
+
+  currentTop += metadata.height + 3;
 }
 
 const label = await sharp({
@@ -2425,14 +2425,6 @@ const information = [
     ? `-# Musique originale : ${composers}`
     : null,
 
-  soundDesigners
-    ? `-# Conception sonore : ${soundDesigners}`
-    : null,
-
-  soundMixers
-    ? `-# Prise de son / Mixage : ${soundMixers}`
-    : null,
-
   financialInfo
     ? `-# ${financialInfo}`
     : null
@@ -2458,7 +2450,7 @@ const information = [
   container.addSeparatorComponents(separator());
 
 addText(
-  '## Synopsis\n' +
+  '**Synopsis**\n' +
   (movie.overview || 'Synopsis indisponible.')
     .slice(0, 2500)
     .split(/\r?\n/)
@@ -2477,7 +2469,7 @@ const cast = (movie.credits?.cast || [])
 if (cast.length) {
   container.addSeparatorComponents(separator());
 
-  addText('## Distribution');
+  addText('**Distribution**');
 
   try {
     const banner = await buildLetterboxdCastBanner(cast);
