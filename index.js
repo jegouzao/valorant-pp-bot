@@ -5818,8 +5818,8 @@ const rawTitle =
     )?.[1]?.trim() || '';
 
     const size = rawTitle.match(
-      /(?:^|,)\s*Taille\s*:\s*([^,]+)/i
-    )?.[1]?.trim() || '';
+  /(?:^|,)\s*Taille\s*:\s*(.+?)(?=,\s*(?:\d+(?:[.,]\d{1,2})?\s*€|(?:Marque|État|Modèle)\s*:)|$)/i
+)?.[1]?.trim() || '';
 
     const text = context.text()
       .replace(/\s+/g, ' ')
@@ -5841,36 +5841,13 @@ const price = prices.length >= 2
 ].map(match => Number(match[1].replace(',', '.')));
 
 const priceComparable =
-  !rawTitle.includes('€') &&
+  !title.includes('€') &&
   contextPrices.length === 2 &&
   contextPrices[0] > 0 &&
   contextPrices[1] > contextPrices[0] &&
   contextPrices[1] / contextPrices[0] <= 1.35 &&
   contextPrices[1] === price &&
   !/\d[\s\u00a0\u202f]\d{3}(?:[.,]\d+)?\s*€/.test(text);
-
-
-  if (listings.size < 5) {
-  console.log('[VINTED][PRIX_DEBUG]', JSON.stringify({
-    title,
-    rawTitle,
-    text: text.slice(0, 500),
-    prices,
-    contextPrices,
-    price,
-    priceComparable,
-
-    checks: {
-      noPriceInTitle: !rawTitle.includes('€'),
-      exactlyTwoPrices: contextPrices.length === 2,
-      positivePrice: contextPrices[0] > 0,
-      increasingPrices: contextPrices[1] > contextPrices[0],
-      validRatio: contextPrices[1] / contextPrices[0] <= 1.35,
-      matchingPrice: contextPrices[1] === price,
-      noThousandsSeparator:
-        !/\d[\s\u00a0\u202f]\d{3}(?:[.,]\d+)?\s*€/.test(text)
-    }
-  }));
 }
 
 listings.set(id, {
