@@ -2127,35 +2127,24 @@ function buildPromoSearchModal() {
 async function testPromoSources() {
   const sources = [
     {
+      name: 'Widilo',
+      url: 'https://www.widilo.fr/code-promo/nike'
+    },
+    {
       name: 'Radins',
-      url: 'https://www.radins.com/'
+      url: 'https://www.radins.com/code-promo/nike/'
     },
     {
       name: 'Ma Reduc',
-      url: 'https://www.ma-reduc.com/'
+      url: 'https://www.ma-reduc.com/reductions-pour-Nike.php'
     },
     {
       name: 'eBuyClub',
-      url: 'https://www.ebuyclub.com/'
-    },
-    {
-      name: 'Widilo',
-      url: 'https://www.widilo.fr/'
-    },
-    {
-      name: 'Wanteeed',
-      url: 'https://www.wanteeed.com/'
+      url: 'https://www.ebuyclub.com/reduction-nike-1145'
     }
   ];
 
-  const merchants = [
-    'asos',
-    'nike',
-    'adidas',
-    'sephora'
-  ];
-
-  console.log('[PROMO] Diagnostic des pages marchandes');
+  console.log('[PROMO] Diagnostic des offres');
 
   await Promise.all(sources.map(async source => {
     try {
@@ -2178,48 +2167,57 @@ async function testPromoSources() {
       const html = await response.text();
       const $ = cheerio.load(html);
 
-      const links = new Map(
-        merchants.map(merchant => [merchant, new Set()])
+      $('script, style, noscript').remove();
+
+      console.log(
+        `[PROMO] ${source.name}` +
+        ` | HTTP ${response.status}` +
+        ` | Titre : ${$('title').text().trim()}`
       );
 
-      $('a[href]').each((_, element) => {
-        const href = $(element).attr('href');
-        const text = $(element).text().trim();
+      const candidates = new Set();
 
-        try {
-          const url = new URL(href, response.url);
+      $('button, a, span, div, article').each((_, element) => {
+        const node = $(element);
 
-          if (url.protocol !== 'https:') return;
+        const text = node.text()
+          .replace(/\s+/g, ' ')
+          .trim();
 
-          if (
-            url.hostname !==
-            new URL(response.url).hostname
-          ) return;
+        if (text.length < 3 || text.length > 180) return;
 
-          const searchable =
-            `${url.pathname} ${text}`.toLowerCase();
+        if (
+          /code promo|voir le code|afficher le code|obtenir le code|expiration|expire le|valable jusqu|code de réduction/i
+            .test(text)
+        ) {
+          const parent = node.parent();
 
-          for (const merchant of merchants) {
-            if (searchable.includes(merchant)) {
-              links.get(merchant).add(url.href);
-            }
-          }
-        } catch {
-          // Lien invalide ignoré
+          const parentText = parent.text()
+            .replace(/\s+/g, ' ')
+            .trim()
+            .slice(0, 500);
+
+          const result = JSON.stringify({
+            tag: element.tagName,
+            class: node.attr('class') || '',
+            parentClass: parent.attr('class') || '',
+            text,
+            context: parentText
+          });
+
+          candidates.add(result);
         }
       });
 
-      for (const merchant of merchants) {
-        const results = [...links.get(merchant)].slice(0, 5);
+      console.log(
+        `[PROMO] ${source.name}` +
+        ` | ${candidates.size} éléments détectés`
+      );
 
+      for (const candidate of [...candidates].slice(0, 15)) {
         console.log(
-          `[PROMO] ${source.name} | ${merchant.toUpperCase()}` +
-          ` | ${results.length} lien(s)`
+          `[PROMO] ${source.name} | ELEMENT | ${candidate}`
         );
-
-        for (const url of results) {
-          console.log(`[PROMO] URL : ${url}`);
-        }
       }
 
     } catch (error) {
@@ -2229,7 +2227,7 @@ async function testPromoSources() {
     }
   }));
 
-  console.log('[PROMO] Fin du diagnostic marchand');
+  console.log('[PROMO] Fin du diagnostic des offres');
 }
 
 const REFERRAL_OFFERS = {};
