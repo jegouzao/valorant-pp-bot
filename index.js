@@ -5833,12 +5833,26 @@ const price = prices.length >= 2
   ? prices[1]
   : prices[0] ?? null;
 
+  const contextPrices = [
+  ...text.matchAll(/(\d+(?:[.,]\d{1,2})?)\s*€/g)
+].map(match => Number(match[1].replace(',', '.')));
 
-    listings.set(id, {
+const priceComparable =
+  !rawTitle.includes('€') &&
+  contextPrices.length === 2 &&
+  contextPrices[0] > 0 &&
+  contextPrices[1] > contextPrices[0] &&
+  contextPrices[1] / contextPrices[0] <= 1.35 &&
+  contextPrices[1] === price &&
+  !/\d[\s\u00a0\u202f]\d{3}(?:[.,]\d+)?\s*€/.test(text);
+
+
+listings.set(id, {
       id,
       title: title.slice(0, 300),
       url: parsed.origin + parsed.pathname,
       price,
+      priceComparable,
       imageUrl,
       brand,
       size,
@@ -6252,6 +6266,144 @@ let watchSchedulerStarted = false;
 let watchGlobalScanRunning = false;
 let watchSearchRotation = 0;
 
+const WATCH_PRICE_QUALITY = {
+  minComparables: 8,
+  excellentThreshold: -30,
+  goodThreshold: -15,
+  expensiveThreshold: 15,
+
+  emojis: {
+    excellent: '<a:status_active:1577264308415504465>',
+    good: '<a:status_blue:1579535972117520494>',
+    fair: '<a:status_pause:1577264319924801617>',
+    expensive: '<a:status_red:1579535958875836496>'
+  }
+};
+
+function normalizeWatchPriceText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function getWatchPriceMedian(values) {
+  const sorted = [...values].sort((a, b) => a - b);
+  const middle = Math.floor(sorted.length / 2);
+
+  return sorted.length % 2
+    ? sorted[middle]
+    : (sorted[middle - 1] + sorted[middle]) / 2;
+}
+
+function getWatchPriceQuality(listing, listings, search) {
+  if (search.platform !== 'vinted') return null;
+
+  if (
+    !Number.isFinite(listing.price) ||
+    listing.price <= 0 ||
+    !listing.priceComparable
+  ) return null;
+
+  const params = new URL(search.searchUrl).searchParams;
+
+  if (
+    params.has('price_from') ||
+    params.has('price_to')
+  ) return null;
+
+  const brand = normalizeWatchPriceText(listing.brand);
+  const size = normalizeWatchPriceText(listing.size);
+  const condition = normalizeWatchPriceText(listing.condition);
+  const title = normalizeWatchPriceText(listing.title);
+
+  if (!brand || !condition || !title) return null;
+
+  const comparables = listings.filter(item => {
+    if (item.id === listing.id) return false;
+
+    if (
+      !Number.isFinite(item.price) ||
+      item.price <= 0 ||
+      !item.priceComparable
+    ) return false;
+
+    if (normalizeWatchPriceText(item.brand) !== brand)
+      return false;
+
+    if (normalizeWatchPriceText(item.size) !== size)
+      return false;
+
+    if (normalizeWatchPriceText(item.condition) !== condition)
+      return false;
+
+    return normalizeWatchPriceText(item.title) === title;
+  });
+
+  if (
+    comparables.length <
+    WATCH_PRICE_QUALITY.minComparables
+  ) return null;
+
+  const prices = comparables.map(item => item.price);
+  const median = getWatchPriceMedian(prices);
+
+  if (!Number.isFinite(median) || median <= 0)
+    return null;
+
+  // Refuser les groupes dont les prix sont trop dispersés.
+  const deviations = prices.map(price =>
+    Math.abs(price - median)
+  );
+
+  const dispersion =
+    getWatchPriceMedian(deviations) / median;
+
+  if (dispersion > 0.25) return null;
+
+  const difference =
+    ((listing.price - median) / median) * 100;
+
+  let level;
+  let label;
+
+  if (
+    difference <=
+    WATCH_PRICE_QUALITY.excellentThreshold
+  ) {
+    level = 'excellent';
+    label = 'Excellente affaire';
+
+  } else if (
+    difference <=
+    WATCH_PRICE_QUALITY.goodThreshold
+  ) {
+    level = 'good';
+    label = 'Bonne affaire';
+
+  } else if (
+    difference >
+    WATCH_PRICE_QUALITY.expensiveThreshold
+  ) {
+    level = 'expensive';
+    label = 'Prix excessif';
+
+  } else {
+    level = 'fair';
+    label = 'Prix correct';
+  }
+
+  return {
+    level,
+    label,
+    median,
+    difference: Math.round(difference),
+    comparableCount: comparables.length
+  };
+}
+
 function watchListingKey(platform, listing) {
   const id = String(listing.id || '').trim();
 
@@ -6293,6 +6445,7 @@ function normalizeWatchListing(platform, raw) {
     title: title.slice(0, 300),
     url,
     price: Number.isFinite(price) ? price : null,
+priceComparable: raw.priceComparable === true,
     
 imageUrl: raw.imageUrl || null,
 brand: String(raw.brand || '').slice(0, 60),
@@ -6468,6 +6621,35 @@ if (invalidCount > 0) {
 
 
 for (const listing of selected) {
+
+  try {
+    listing.priceQuality = getWatchPriceQuality(
+      listing,
+      unique,
+      search
+    );
+
+    if (listing.priceQuality) {
+      console.log('[SURVEILLANCE][PRIX]', {
+        plateforme: search.platform,
+        annonce: listing.id,
+        prix: listing.price,
+        mediane: listing.priceQuality.median,
+        ecart: listing.priceQuality.difference,
+        comparables: listing.priceQuality.comparableCount,
+        evaluation: listing.priceQuality.label
+      });
+    }
+
+  } catch (error) {
+    listing.priceQuality = null;
+
+    console.warn(
+      '[SURVEILLANCE][PRIX] Évaluation ignorée :',
+      error.message
+    );
+  }
+
   await watchQueueListing(
     search,
     listing,
@@ -7191,8 +7373,21 @@ const location = listing.location
     const header =
     `### ${emoji ? emoji + ' ' : ''}${title}`;
 
+const quality = platform === 'vinted'
+  ? listing.priceQuality
+  : null;
+
+const qualityEmoji = quality
+  ? WATCH_PRICE_QUALITY.emojis[quality.level]
+  : null;
+
+const qualityLine = qualityEmoji
+  ? `${qualityEmoji} **${quality.label}**`
+  : null;
+
 const info = [
     `# ${price}`,
+    ...(qualityLine ? [qualityLine] : []),
     ...(platform === 'vinted'
       ? ['-# Prix incluant les frais de protection Vinted']
       : []),
