@@ -531,7 +531,7 @@ const PROMO_CONFIG = {
   roleId: SERVER.ROLE_BONS_PLANS,
   emoji: '<:promocode:1577386635992236234>',
   cacheDuration: 30 * 60 * 1000,
-  maxResults: 10
+  maxResults: 5
 };
 
 const PERSONALIZATION_CONFIG = {
@@ -2237,6 +2237,80 @@ function promoPageMatches($, merchant) {
   );
 }
 
+function getPromoRelevance(title, context = '') {
+  const normalize = value => value
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[’‘]/g, "'");
+
+  const text = normalize(title);
+  const details = normalize(context);
+
+  const excludedPatterns = [
+    /(?:sur|pour|dans) (?:une |la |notre )?selection/,
+    /articles? selectionnes?/,
+    /produits? selectionnes?/,
+    /articles? eligibles?/,
+    /produits? eligibles?/,
+    /(?:sur|pour) (?:les |des |vos )?(chaussures|sneakers|robes|jeans|pantalons|accessoires|parfums|montres|sacs|vestes|t-shirts|maquillage)/,
+    /(?:sur|pour) (?:la |une )?collection/,
+    /(?:sur|pour) (?:la |une )?gamme/,
+    /ventes? privees?/,
+    /ventes? flash/,
+    /\bsoldes\b/,
+    /\boutlet\b/,
+    /\bcashback\b/,
+    /carte[s]? cadeau[x]?/,
+    /cadeau offert/,
+    /achetes?.{0,30}offerts?/,
+    /(?:2|3|deux|trois) articles? achetes?/,
+    /(?:jusqu'a|a partir de).{0,20}(?:de reduction|%)/,
+    /prix reduits?/,
+    /sans code/
+  ];
+
+  if (excludedPatterns.some(pattern => pattern.test(text))) {
+    return null;
+  }
+
+  if (
+    /(?:uniquement|exclusivement|valable seulement).{0,40}(?:selection|collection|gamme|produits? eligibles?|articles? eligibles?)/.test(details)
+  ) {
+    return null;
+  }
+
+  const hasDiscount =
+    /\d+\s*(?:%|€|euros?)/.test(text) ||
+    /reduction|remise/.test(text);
+
+  const freeShipping =
+    /livraison (?:gratuite|offerte)|frais de port offerts/.test(text);
+
+  if (!hasDiscount && !freeShipping) return null;
+
+  if (freeShipping) return 50;
+
+  if (/etudiant|anniversaire|fidelite|membres?/.test(text)) {
+    return 60;
+  }
+
+  if (/premiere commande|premier achat|nouveaux? clients?|bienvenue/.test(text)) {
+    return 70;
+  }
+
+  if (/(?:des|minimum|a partir de)\s+\d+\s*(?:€|euros?)/.test(text)) {
+    return 80;
+  }
+
+  if (/tout le site|tout le panier|toute la commande|sans minimum|sur votre commande|sur ta commande/.test(text)) {
+    return 100;
+  }
+
+  // Offre potentiellement généraliste, mais portée non confirmée.
+  return 40;
+}
+
 function createPromoOffer({
   title,
   context,
@@ -2248,6 +2322,10 @@ function createPromoOffer({
   context = cleanPromoText(context);
 
   if (title.length < 10) return null;
+
+  const relevance = getPromoRelevance(title, context);
+
+if (relevance === null) return null;
 
   if (
     /offre expirée|code expiré|offre terminée/i
@@ -2271,13 +2349,14 @@ function createPromoOffer({
     code = null;
   }
 
-  return {
-    title,
-    expiration,
-    source,
-    url,
-    code
-  };
+return {
+  title,
+  expiration,
+  source,
+  url,
+  code,
+  relevance
+};
 }
 
 // ==========================================
@@ -2542,10 +2621,11 @@ async function searchPromoOffers(merchant) {
         seen.add(key);
         return true;
       })
-      .sort((a, b) =>
-        Number(Boolean(b.code)) -
-        Number(Boolean(a.code))
-      )
+.sort((a, b) =>
+  (b.relevance - a.relevance) ||
+  (Number(Boolean(b.code)) -
+   Number(Boolean(a.code)))
+)
       .slice(0, PROMO_CONFIG.maxResults);
 
     const data = {
