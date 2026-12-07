@@ -17,7 +17,8 @@ const EMOJIS = SERVER.EMOJIS;
 const PP_TEAM_EMOJIS = {
   ATTACK: '<:attack:1544390412246974605>',
   DEFENSE: '<:defense:1544390421113995274>',
-  VS: '<:vs:1493359717001724044>'
+  VS: '<:vs:1493359717001724044>',
+  INVISIBLE: '<:invisible:1465704930160410847>'
 };
 const SYSTEM_EMOJIS = {
   JOIN: '<:member_join:1579538913356419282>',
@@ -1283,11 +1284,17 @@ async function applyMatchPoints(gameId, updates) {
         await Config.create(
           [{
             key,
-            value: {
-              gameId,
-              appliedAt: new Date().toISOString(),
-              players: ids
-            }
+ value: {
+  gameId,
+  appliedAt: new Date().toISOString(),
+  players: ids,
+
+  results: updates.map(update => ({
+    userId: update.userId,
+    isWinner: update.isWinner,
+    delta: update.delta
+  }))
+}
           }],
           { session }
         );
@@ -10726,9 +10733,100 @@ function buildAnnounceContainer({
   return container;
 }
 
-async function getPPPlayerAnnotations(guild) {
-  const points = await getAllPoints();
-  const champions = await getSeasonChampions();
+function getParisDayKey(date = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', {
+    timeZone: 'Europe/Paris',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(date);
+}
+
+async function getPPHistoricalStats(playerIds) {
+  const now = new Date();
+  const today = getParisDayKey(now);
+  const currentYear = getParisMonthKey(now).slice(0, 4);
+
+  const stats = new Map(
+    playerIds.map(id => [
+      id,
+      {
+        totalGames: 0,
+        knownWins: 0,
+        yearlyGames: 0,
+        dailyGames: 0,
+        winStreak: 0,
+        lastPlayedAt: null
+      }
+    ])
+  );
+
+  const records = await Config.find({
+    key: /^matchPointsApplied_/,
+    'value.players': { $in: playerIds }
+  })
+    .select('value')
+    .lean();
+
+  const history = records
+    .map(record => record.value)
+    .filter(record =>
+      record &&
+      Array.isArray(record.players) &&
+      Number.isFinite(Date.parse(record.appliedAt))
+    )
+    .sort((a, b) =>
+      Date.parse(a.appliedAt) -
+      Date.parse(b.appliedAt)
+    );
+
+  for (const match of history) {
+    const date = new Date(match.appliedAt);
+
+    const matchDay = getParisDayKey(date);
+    const matchYear = getParisMonthKey(date).slice(0, 4);
+
+    const results = new Map(
+      (Array.isArray(match.results) ? match.results : [])
+        .map(result => [result.userId, result])
+    );
+
+    for (const id of new Set(match.players)) {
+      const player = stats.get(id);
+
+      if (!player) continue;
+
+      player.totalGames++;
+      player.lastPlayedAt = date.getTime();
+
+      if (matchYear === currentYear) {
+        player.yearlyGames++;
+      }
+
+      if (matchDay === today) {
+        player.dailyGames++;
+      }
+
+      const result = results.get(id);
+
+      if (result?.isWinner === true) {
+        player.knownWins++;
+        player.winStreak++;
+      } else {
+        player.winStreak = 0;
+      }
+    }
+  }
+
+  return stats;
+}
+
+async function getPPPlayerAnnotations(guild, playerIds) {
+  const [points, champions, history] = await Promise.all([
+    getAllPoints(),
+    getSeasonChampions(),
+    getPPHistoricalStats(playerIds)
+  ]);
 
   const leaderboard = Object.entries(points)
     .filter(([, stats]) => stats.games > 0)
@@ -10738,13 +10836,43 @@ async function getPPPlayerAnnotations(guild) {
     getParisMonthKey()
   );
 
+  const maxGames = Math.max(
+    0,
+    ...Object.values(points).map(p => p.games || 0)
+  );
+
   const annotations = new Map();
 
-  for (const member of guild.members.cache.values()) {
-    const id = member.id;
+  const historicalMilestones = [
+    10, 25, 50, 100, 150, 200,
+    250, 500, 750, 1000, 1500, 2000
+  ];
+
+  const monthlyMilestones = [
+    10, 25, 50, 75, 100, 150, 200, 250, 500
+  ];
+
+  const dailyMilestones = [
+    3, 5, 10, 15, 20
+  ];
+
+  for (const id of playerIds) {
+    const member =
+      guild.members.cache.get(id) ||
+      await guild.members.fetch(id).catch(() => null);
+
+    if (!member) continue;
+
     const stats = points[id] || {};
     const games = stats.games || 0;
     const wins = stats.wins || 0;
+
+    const historical = history.get(id) || {};
+
+    const totalGames = historical.totalGames || 0;
+    const yearlyGames = historical.yearlyGames || 0;
+    const dailyGames = historical.dailyGames || 0;
+    const winStreak = historical.winStreak || 0;
 
     const position =
       leaderboard.findIndex(([userId]) => userId === id) + 1;
@@ -10757,17 +10885,64 @@ async function getPPPlayerAnnotations(guild) {
       champion => champion.seasonKey === previousMonth
     );
 
+    const absenceDays = historical.lastPlayedAt
+      ? Math.floor(
+          (Date.now() - historical.lastPlayedAt) /
+          86400000
+        )
+      : 0;
+
     let annotation = '';
 
-    if (previousChampion) {
-      annotation = `Champion de ${previousChampion.seasonLabel}`;
+    // ── ÉVÉNEMENTS HISTORIQUES ──
+
+    if (
+      totalGames === 0 &&
+      games === 0 &&
+      titles.length === 0
+    ) {
+      annotation = 'Première partie enregistrée';
+    }
+
+    else if (
+      historicalMilestones.includes(totalGames + 1)
+    ) {
+      annotation =
+        `${totalGames + 1}ᵉ partie enregistrée sur le serveur`;
+    }
+
+    else if (absenceDays >= 30 && games === 0) {
+      annotation = `De retour après ${absenceDays} jours`;
+    }
+
+    else if (yearlyGames === 0 && games === 0) {
+      annotation = 'Première partie enregistrée de l’année';
+    }
+
+    // ── DISTINCTIONS COMPÉTITIVES ──
+
+    else if (previousChampion) {
+      annotation =
+        `Champion de ${previousChampion.seasonLabel}`;
+    }
+
+    else if (winStreak >= 3) {
+      annotation = `Win streak ×${winStreak}`;
     }
 
     else if (position >= 1 && position <= 3) {
       annotation = `Top ${position} Leaderboard`;
     }
 
-    else if (titles.length >= 2) {
+    else if (titles.length === 2) {
+      annotation = 'Double champion';
+    }
+
+    else if (titles.length === 3) {
+      annotation = 'Triple champion';
+    }
+
+    else if (titles.length >= 4) {
       annotation = `${titles.length} fois champion`;
     }
 
@@ -10775,19 +10950,33 @@ async function getPPPlayerAnnotations(guild) {
       annotation = 'Invaincu ce mois-ci';
     }
 
+    // ── ACTIVITÉ MENSUELLE ET QUOTIDIENNE ──
+
     else if (games === 0) {
       annotation = 'Première partie du mois';
     }
 
-    else if ([10, 25, 50, 100, 250, 500].includes(games + 1)) {
+    else if (monthlyMilestones.includes(games + 1)) {
       annotation = `${games + 1}ᵉ partie du mois`;
     }
+
+    else if (dailyMilestones.includes(dailyGames + 1)) {
+      annotation = `${dailyGames + 1}ᵉ partie de la journée`;
+    }
+
+    else if (games >= 10 && games === maxGames) {
+      annotation = 'Joueur le plus actif du mois';
+    }
+
+    // ── AVANTAGES COMMUNAUTAIRES ──
 
     else if (member.premiumSince) {
       annotation = 'Avantage lié au boost du serveur';
     }
 
-    else if (member.roles.cache.has(SERVER_TAG_ROLE_ID)) {
+    else if (
+      member.roles.cache.has(SERVER_TAG_ROLE_ID)
+    ) {
       annotation = 'Avantage lié au tag du serveur';
     }
 
@@ -10795,16 +10984,25 @@ async function getPPPlayerAnnotations(guild) {
       annotation = 'Membre OG';
     }
 
-    else if (member.roles.cache.has(ORGANIZER_ROLE_ID)) {
+    else if (
+      member.roles.cache.has(ORGANIZER_ROLE_ID)
+    ) {
       annotation = 'Organisateur';
     }
 
-    else if (
-      member.joinedTimestamp &&
-      Date.now() - member.joinedTimestamp >=
-        365 * 24 * 60 * 60 * 1000
-    ) {
-      annotation = 'Membre depuis plus d’un an';
+    // ── ANCIENNETÉ ──
+
+    else if (member.joinedTimestamp) {
+      const years = Math.floor(
+        (Date.now() - member.joinedTimestamp) /
+        (365.25 * 86400000)
+      );
+
+      if (years >= 2) {
+        annotation = `Membre depuis plus de ${years} ans`;
+      } else if (years === 1) {
+        annotation = 'Membre depuis plus d’un an';
+      }
     }
 
     annotations.set(id, annotation);
@@ -10836,8 +11034,7 @@ function buildInGameContainer({
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
             `## ${EMOJIS.ORGANIZER} PARTIE EN COURS\n` +
-            `-# Partie lancée par **${footerText}**\n` +
-            `${mapName} — 5v5\n` +
+            `-# Partie personnalisée lancée par **${footerText}** sur ${mapName}\n` +
             `-# <t:${timestamp}:f>`
           )
         )
@@ -10860,7 +11057,7 @@ function buildInGameContainer({
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `## ${PP_TEAM_EMOJIS.VS}`
+        `-# ${PP_TEAM_EMOJIS.INVISIBLE} ${PP_TEAM_EMOJIS.INVISIBLE} ${PP_TEAM_EMOJIS.INVISIBLE} ${PP_TEAM_EMOJIS.VS}`
       )
     )
 
@@ -10911,7 +11108,7 @@ function buildResultContainer({
 
   const formatPlayers = (players, teamEmoji, small = false) =>
     players.map(player =>
-      `${small ? '-# ' : ''}` +
+      `${small ? '-# ' : '### '}` +
       `${teamEmoji} ${player.rankEmoji || ''} <@${player.id}>` +
       `${player.rrDisplay || ''}`
     ).join('\n') || '-# Aucun';
@@ -10924,10 +11121,9 @@ function buildResultContainer({
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
             `## ${EMOJIS.ORGANIZER} PARTIE TERMINÉE\n` +
-            `-# Partie validée par **${validatedBy}**\n` +
-            `${mapName} — 5v5\n` +
+            `-# Partie personnalisée validée par **${validatedBy}** sur ${mapName}\n` +
             `-# <t:${timestamp}:f>` +
-            (duration !== null ? ` · Durée : ${duration} min` : '')
+            (duration !== null ? ` · Durée de la partie : ${duration} min` : '')
           )
         )
         .setThumbnailAccessory(
@@ -10941,17 +11137,25 @@ function buildResultContainer({
         .setSpacing(SeparatorSpacingSize.Small)
     )
 
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        formatPlayers(winners, winnerEmoji)
-      )
+.addTextDisplayComponents(
+  new TextDisplayBuilder().setContent(
+    formatPlayers(
+      attackers,
+      PP_TEAM_EMOJIS.ATTACK,
+      !attackWon
     )
+  )
+)
 
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        formatPlayers(losers, loserEmoji, true)
-      )
+.addTextDisplayComponents(
+  new TextDisplayBuilder().setContent(
+    formatPlayers(
+      defenders,
+      PP_TEAM_EMOJIS.DEFENSE,
+      attackWon
     )
+  )
+)
 
     .addSeparatorComponents(
       new SeparatorBuilder()
@@ -16581,9 +16785,26 @@ if (!category || category.type !== ChannelType.GuildCategory) {
             }
           }
 
-     const annotations = await getPPPlayerAnnotations(
-  interaction.guild
-);
+const participantIds = [
+  ...new Set([
+    ...game.attackers.map(player => player.id),
+    ...game.defenders.map(player => player.id)
+  ])
+];
+
+let annotations = new Map();
+
+try {
+  annotations = await getPPPlayerAnnotations(
+    interaction.guild,
+    participantIds
+  );
+} catch (error) {
+  console.error(
+    'Erreur récupération inscriptions PP :',
+    error
+  );
+}
 
 const sortTeamByRank = (team, teamEmoji) => {
   const data = [];
