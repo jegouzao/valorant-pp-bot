@@ -6269,7 +6269,7 @@ let watchGlobalScanRunning = false;
 let watchSearchRotation = 0;
 
 const WATCH_PRICE_QUALITY = {
-  minComparables: 8,
+  minComparables: 5,
   excellentThreshold: -30,
   goodThreshold: -15,
   expensiveThreshold: 15,
@@ -6457,6 +6457,56 @@ function getWatchPriceMedian(values) {
     : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
+function getWatchComparableKey(listing) {
+  const title = normalizeWatchRelevanceText(listing.title);
+  const brand = normalizeWatchPriceText(listing.brand);
+
+  // Exclure les accessoires, lots et produits endommagés.
+  if (/\b(coque|case|housse|lot|bundle|replica|replique|hs|casse|broken|rotto|defekt|pieces|custom)\b/.test(title)) {
+    return null;
+  }
+
+  // Smartphones Apple : modèle, variante et stockage.
+  const iphone = title.match(
+    /\biphone\s*(\d+)\s*(pro max|pro|mini|plus)?\b/
+  );
+
+  if (iphone && brand === 'apple') {
+    const storage = title.match(/\b(\d+(?:go|to))\b/);
+
+    if (!storage) return null;
+
+    // Distinguer les batteries dont la santé est connue.
+    const battery = String(listing.title).match(
+      /(?:batterie|battery|batteria|akku)[^\d]{0,20}(\d{2,3})\s*%/i
+    );
+
+    const batteryGroup = battery
+      ? Math.floor(Number(battery[1]) / 10) * 10
+      : 'unknown';
+
+    return [
+      'apple',
+      'iphone',
+      iphone[1],
+      iphone[2] || 'standard',
+      storage[1],
+      batteryGroup
+    ].join(':');
+  }
+
+  // Autres produits : comparaison prudente des titres.
+  const tokens = getWatchRelevanceTokens(title)
+    .sort();
+
+  if (!brand || tokens.length < 2) return null;
+
+  return [
+    brand,
+    ...tokens
+  ].join(':');
+}
+
 function getWatchPriceQuality(listing, listings, search) {
   if (search.platform !== 'vinted') return null;
 
@@ -6476,9 +6526,9 @@ function getWatchPriceQuality(listing, listings, search) {
   const brand = normalizeWatchPriceText(listing.brand);
   const size = normalizeWatchPriceText(listing.size);
   const condition = normalizeWatchPriceText(listing.condition);
-  const title = normalizeWatchPriceText(listing.title);
+ const comparableKey = getWatchComparableKey(listing);
 
-  if (!brand || !condition || !title) return null;
+if (!brand || !condition || !comparableKey) return null;
 
   const comparables = listings.filter(item => {
     if (item.id === listing.id) return false;
@@ -6498,7 +6548,7 @@ function getWatchPriceQuality(listing, listings, search) {
     if (normalizeWatchPriceText(item.condition) !== condition)
       return false;
 
-    return normalizeWatchPriceText(item.title) === title;
+    return getWatchComparableKey(item) === comparableKey;
   });
 
   if (
@@ -6829,7 +6879,22 @@ if (invalidCount > 0) {
   return unique.indexOf(b) - unique.indexOf(a);
 });
 
+if (search.platform === 'vinted') {
+  const evaluated = unique.filter(listing =>
+    getWatchPriceQuality(listing, unique, search)
+  );
 
+  console.log('[SURVEILLANCE][PRIX_BILAN]', {
+    recherche: new URL(search.searchUrl)
+      .searchParams.get('search_text'),
+    total: unique.length,
+    prixExploitables: unique.filter(
+      item => item.priceComparable
+    ).length,
+    annoncesEvaluees: evaluated.length,
+    annoncesNonEvaluees: unique.length - evaluated.length
+  });
+}
 
 for (const listing of selected) {
 
