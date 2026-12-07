@@ -422,10 +422,10 @@ async function buildPlayerList(guild, playerIds) {
 
   list.sort((a, b) => a.rankValue - b.rankValue);
 
-  return list.map(p =>
-    `-# ${p.emoji} ${p.mention}` +
-    (p.annotation ? ` · *${p.annotation}*` : '')
-  ).join('\n');
+return list.map(p =>
+  `- ${p.emoji} ${p.mention}` +
+  (p.annotation ? ` · *${p.annotation}*` : '')
+).join('\n');
 }
 
 // ===== UPDATE REGISTRATION EMBED =====
@@ -11134,7 +11134,7 @@ function buildResultContainer({
 const formatPlayers = (players, teamEmoji, small = false) =>
   players.map(player => {
     const line =
-      `${teamEmoji} ${player.rankEmoji || ''} <@${player.id}>` +
+      `${player.rankEmoji || ''} <@${player.id}>` +
       `${player.rrDisplay || ''}`;
 
     return small ? `-# ${line}` : `**${line}**`;
@@ -11150,7 +11150,7 @@ const formatPlayers = (players, teamEmoji, small = false) =>
             `## ${EMOJIS.ORGANIZER} PARTIE TERMINÉE\n` +
             `-# Partie personnalisée validée par **${validatedBy}** sur ${mapName}\n` +
             `-# <t:${timestamp}:f>\n` +
-            (duration !== null ? ` · Durée de la partie : ${duration} min` : '')
+            (duration !== null ? `\n-# Durée de la partie : ${duration} min` : '')
           )
         )
         .setThumbnailAccessory(
