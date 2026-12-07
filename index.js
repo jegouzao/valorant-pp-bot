@@ -550,7 +550,7 @@ interests: [
   {
     roleId: SERVER.ROLE_SURVEILLANCE,
     label: 'Surveillance',
-    emoji: EMOJIS.SURVEILLANCE,
+    emoji: '<:surveillance:1579620102511530107>',
     description: 'Surveillance des annonces en ligne'
   },
   {
@@ -1646,7 +1646,7 @@ function buildPersonalizationPanel() {
       'Découvre de nouveaux films grâce à la roulette Letterboxd, partage tes découvertes et regarde des films avec les autres membres.'
   },
   {
-    emoji: EMOJIS.SURVEILLANCE,
+    emoji: '<:surveillance:1579620102511530107>',
     title: 'Surveillance',
     details:
       'Vinted · Leboncoin · eBay · Alertes personnalisées',
