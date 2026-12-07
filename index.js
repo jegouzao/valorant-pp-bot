@@ -11156,7 +11156,7 @@ const formatPlayers = (players, teamEmoji, small = false) =>
             `## ${EMOJIS.ORGANIZER} RÉSULTATS\n` +
             `-# Partie personnalisée validée par **${validatedBy}** sur ${mapName}\n` +
             `-# <t:${timestamp}:f>\n` +
-            (duration !== null ? `\n-# Durée de la partie : ${duration} min` : '')
+(duration !== null ? `-# Durée de la partie : ${duration} min` : '')
           )
         )
         .setThumbnailAccessory(
