@@ -2248,6 +2248,8 @@ function getPromoRelevance(title, context = '') {
   const details = normalize(context);
 
   const excludedPatterns = [
+        /\b(?:produits?|articles?|echantillons?|cabas|trousses?|coffrets?|cadeaux?|miniatures?)\b.{0,30}\b(?:gratuits?|gratuites?|offerts?|offertes?)\b/,
+    /\b(?:gratuits?|gratuites?|offerts?|offertes?)\b.{0,30}\b(?:produits?|articles?|echantillons?|cabas|trousses?|coffrets?|cadeaux?)\b/,
         /(?:un |une )?choix d[' ]articles/,
     /(?:un |une )?choix de produits/,
     /(?:certains|certaines) (?:articles|produits|marques)/,
@@ -2296,11 +2298,16 @@ function getPromoRelevance(title, context = '') {
     /reduction|remise/.test(text);
 
   const freeShipping =
-    /livraison (?:gratuite|offerte)|frais de port offerts/.test(text);
+    /(?:livraison|expedition)(?: express)? (?:gratuite|offerte)|frais de port offerts/.test(text);
 
   if (!hasDiscount && !freeShipping) return null;
 
-  if (freeShipping && !hasDiscount) return 50;
+  const hasActualDiscount =
+  /\d+(?:[.,]\d+)?\s*%/.test(text) ||
+  /\d+(?:[.,]\d+)?\s*(?:€|euros?)\s*(?:de reduction|de remise|offerts?)/.test(text) ||
+  /(?:reduction|remise) de \d+/.test(text);
+
+if (freeShipping && !hasActualDiscount) return 50;
 
   if (/\bapplication\b|\bappli\b/.test(text)) {
   return 65;
@@ -2584,6 +2591,29 @@ function getPromoDedupKey(offer) {
     .toLowerCase()
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '');
+
+    const shipping =
+  /(?:livraison|expedition)(?: express)? (?:gratuite|offerte)|frais de port offerts/.test(text);
+
+const monetaryDiscount =
+  /\d+(?:[.,]\d+)?\s*%/.test(text) ||
+  /\d+(?:[.,]\d+)?\s*(?:€|euros?)\s*(?:de reduction|de remise)/.test(text);
+
+if (shipping && !monetaryDiscount) {
+  const minimum = text.match(
+    /(?:des|a partir de|minimum de)\s*(\d+(?:[.,]\d+)?)\s*(?:€|euros?)/
+  );
+
+  if (minimum) {
+    return [
+      'shipping',
+      minimum[1].replace(',', '.'),
+      /express/.test(text) ? 'express' : 'standard',
+      offer.source,
+      offer.url
+    ].join(':');
+  }
+}
 
   const discount = getPromoDiscount(offer);
 
