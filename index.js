@@ -2127,48 +2127,37 @@ function buildPromoSearchModal() {
 async function testPromoSources() {
   const sources = [
     {
-      name: 'Dealabs',
-      url: 'https://www.dealabs.com/groupe/asos'
+      name: 'Radins',
+      url: 'https://www.radins.com/'
     },
     {
       name: 'Ma Reduc',
       url: 'https://www.ma-reduc.com/'
     },
     {
-      name: 'Radins',
-      url: 'https://www.radins.com/'
-    },
-    {
-      name: 'iGraal',
-      url: 'https://fr.igraal.com/'
-    },
-    {
-      name: 'Poulpeo',
-      url: 'https://www.poulpeo.com/'
-    },
-    {
-      name: 'ASOS officiel',
-      url: 'https://www.asos.com/fr/'
-    },
-    {
-      name: 'Wanteeed',
-      url: 'https://www.wanteeed.com/'
+      name: 'eBuyClub',
+      url: 'https://www.ebuyclub.com/'
     },
     {
       name: 'Widilo',
       url: 'https://www.widilo.fr/'
     },
     {
-      name: 'eBuyClub',
-      url: 'https://www.ebuyclub.com/'
+      name: 'Wanteeed',
+      url: 'https://www.wanteeed.com/'
     }
   ];
 
-  console.log('[PROMO] Début du diagnostic');
+  const merchants = [
+    'asos',
+    'nike',
+    'adidas',
+    'sephora'
+  ];
+
+  console.log('[PROMO] Diagnostic des pages marchandes');
 
   await Promise.all(sources.map(async source => {
-    const startedAt = Date.now();
-
     try {
       const response = await fetch(source.url, {
         headers: {
@@ -2176,58 +2165,71 @@ async function testPromoSources() {
           'Accept': 'text/html,application/xhtml+xml',
           'Accept-Language': 'fr-FR,fr;q=0.9'
         },
-        redirect: 'follow',
         signal: AbortSignal.timeout(10000)
       });
+
+      if (!response.ok) {
+        console.log(
+          `[PROMO] ${source.name} | HTTP ${response.status}`
+        );
+        return;
+      }
 
       const html = await response.text();
       const $ = cheerio.load(html);
 
-      const title = $('title').text().trim();
-
-      $('script, style, noscript').remove();
-
-      const pageText = $('body').text()
-        .replace(/\s+/g, ' ')
-        .trim();
-
-      const blocked =
-        /just a moment|access denied|attention required|verify you are human|captcha/i
-          .test(title + ' ' + pageText.slice(0, 1000));
-
-      const promoMentions = (
-        pageText.match(
-          /code promo|code de réduction|code promotionnel/gi
-        ) || []
-      ).length;
-
-      const status = !response.ok
-        ? 'HTTP_ERROR'
-        : blocked
-          ? 'BLOCKED'
-          : 'ACCESSIBLE';
-
-      console.log(
-        `[PROMO] ${source.name}` +
-        ` | ${status}` +
-        ` | HTTP ${response.status}` +
-        ` | ${Date.now() - startedAt} ms` +
-        ` | HTML : ${html.length}` +
-        ` | Texte : ${pageText.length}` +
-        ` | Mentions promo : ${promoMentions}` +
-        ` | Titre : ${title.slice(0, 100)}`
+      const links = new Map(
+        merchants.map(merchant => [merchant, new Set()])
       );
+
+      $('a[href]').each((_, element) => {
+        const href = $(element).attr('href');
+        const text = $(element).text().trim();
+
+        try {
+          const url = new URL(href, response.url);
+
+          if (url.protocol !== 'https:') return;
+
+          if (
+            url.hostname !==
+            new URL(response.url).hostname
+          ) return;
+
+          const searchable =
+            `${url.pathname} ${text}`.toLowerCase();
+
+          for (const merchant of merchants) {
+            if (searchable.includes(merchant)) {
+              links.get(merchant).add(url.href);
+            }
+          }
+        } catch {
+          // Lien invalide ignoré
+        }
+      });
+
+      for (const merchant of merchants) {
+        const results = [...links.get(merchant)].slice(0, 5);
+
+        console.log(
+          `[PROMO] ${source.name} | ${merchant.toUpperCase()}` +
+          ` | ${results.length} lien(s)`
+        );
+
+        for (const url of results) {
+          console.log(`[PROMO] URL : ${url}`);
+        }
+      }
 
     } catch (error) {
       console.log(
-        `[PROMO] ${source.name}` +
-        ` | ERROR` +
-        ` | ${error.message}`
+        `[PROMO] ${source.name} | ERROR | ${error.message}`
       );
     }
   }));
 
-  console.log('[PROMO] Fin du diagnostic');
+  console.log('[PROMO] Fin du diagnostic marchand');
 }
 
 const REFERRAL_OFFERS = {};
