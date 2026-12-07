@@ -43,7 +43,7 @@ http.createServer((req, res) => {
 }).listen(PORT, () => {
   console.log(`Health server running on port ${PORT}`);
 });
-const TEST_MODE = false;
+const TEST_MODE = true;
 const { 
   Client,
   GatewayIntentBits,
@@ -10721,8 +10721,66 @@ function buildAnnounceContainer({
   return container;
 }
 
-// ── Embed "Partie en cours" ──
 // ── Container "Partie en cours" ──
+function buildInGameContainer({
+  attackersText,
+  defendersText,
+  mapName,
+  mapImage,
+  footerText
+}) {
+  const formatTeam = text =>
+    text.split('\n')
+      .map(line => `-# ${line}`)
+      .join('\n');
+
+  return new ContainerBuilder()
+    .setAccentColor(EMBED_COLOR)
+
+    .addSectionComponents(
+      new SectionBuilder()
+        .addTextDisplayComponents(
+          new TextDisplayBuilder().setContent(
+            `## ${EMOJIS.ORGANIZER} PARTIE EN COURS\n` +
+            `-# Partie organisée par **${footerText}**`
+          )
+        )
+        .setThumbnailAccessory(
+          new ThumbnailBuilder()
+            .setURL(`attachment://${mapImage}`)
+        )
+    )
+
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+
+.addTextDisplayComponents(
+  new TextDisplayBuilder().setContent(
+    formatTeam(attackersText)
+  )
+)
+
+.addTextDisplayComponents(
+  new TextDisplayBuilder().setContent(
+    '<:vs:1493359717001724044>'
+  )
+)
+
+.addTextDisplayComponents(
+  new TextDisplayBuilder().setContent(
+    formatTeam(defendersText)
+  )
+)
+
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setSpacing(SeparatorSpacingSize.Small)
+    );
+}
+
+// ── Container "Partie terminée" ──
 function buildResultContainer({
   attackers,
   defenders,
@@ -10732,41 +10790,27 @@ function buildResultContainer({
   winningSide,
   guild
 }) {
-  const maxPlayers = Math.max(
-    attackers.length,
-    defenders.length
-  );
+  const attackWon = winningSide === 'attack';
 
-  const teamLines = [];
+  const winners = attackWon ? attackers : defenders;
+  const losers = attackWon ? defenders : attackers;
 
-  function buildPlayerText(player) {
-    if (!player) return '';
+  const winnerText = attackWon
+    ? 'ATTAQUANTS'
+    : 'DÉFENSEURS';
 
-    return `${player.rankEmoji} <@${player.id}>${player.rrDisplay}`;
-  }
+  const loserText = attackWon
+    ? 'DÉFENSEURS'
+    : 'ATTAQUANTS';
 
-  for (let i = 0; i < maxPlayers; i++) {
-    const attacker = attackers[i] || null;
-    const defender = defenders[i] || null;
+  const formatPlayers = (players, small = false) =>
+    players.map(player =>
+      `${small ? '-# ' : ''}` +
+      `${player.rankEmoji} <@${player.id}>` +
+      `${player.rrDisplay || ''}`
+    ).join('\n') || '-# Aucun';
 
-    const attackerText = buildPlayerText(attacker);
-    const defenderText = buildPlayerText(defender);
-
-    teamLines.push(
-      padTeamLine(
-        attackerText,
-        defenderText,
-        guild
-      )
-    );
-  }
-
-  const winnerText =
-    winningSide === 'attack'
-      ? 'ATTAQUANTS'
-      : 'DÉFENSEURS';
-
-  const container = new ContainerBuilder()
+  return new ContainerBuilder()
     .setAccentColor(EMBED_COLOR)
 
     .addSectionComponents(
@@ -10774,50 +10818,60 @@ function buildResultContainer({
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
             `## ${EMOJIS.ORGANIZER} RÉSULTATS ${toSmallCaps(winnerText)}\n` +
-            `-# Partie validée par **${validatedBy}**\n` +
-            `-# Victoire des **${winnerText}**\n` +
-            `-# Le calcul prend en compte les avantages ${EMOJIS.SERVER_TAG} et ${EMOJIS.BOOSTER} de serveur`
+            `-# Partie validée par **${validatedBy}**`
           )
         )
         .setThumbnailAccessory(
-          new ThumbnailBuilder().setURL(`attachment://${mapImage}`)
+          new ThumbnailBuilder()
+            .setURL(`attachment://${mapImage}`)
         )
     )
 
     .addSeparatorComponents(
       new SeparatorBuilder()
-        .setSpacing(SeparatorSpacingSize.Large)
+        .setSpacing(SeparatorSpacingSize.Small)
     )
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        teamLines.join('\n')
+        `**ᴠɪᴄᴛᴏɪʀᴇ — ${toSmallCaps(winnerText)}**\n` +
+        formatPlayers(winners)
       )
     )
+
     .addSeparatorComponents(
       new SeparatorBuilder()
-        .setSpacing(SeparatorSpacingSize.Large)
-    );
-
-  container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setLabel('Voir le classement')
-        .setStyle(ButtonStyle.Link)
-        .setURL(
-          `https://discord.com/channels/${guild.id}/${SERVER.LEADERBOARD_CHANNEL_ID}`
-        ),
-
-      new ButtonBuilder()
-        .setCustomId('pp_relaunch')
-        .setLabel('Relancer une partie')
-        .setStyle(ButtonStyle.Secondary)
+        .setSpacing(SeparatorSpacingSize.Small)
     )
-  );
 
-  return container;
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `**ᴅᴇꜰᴀɪᴛᴇ — ${toSmallCaps(loserText)}**\n` +
+        formatPlayers(losers, true)
+      )
+    )
+
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+
+    .addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setLabel('Voir le classement')
+          .setStyle(ButtonStyle.Link)
+          .setURL(
+            `https://discord.com/channels/${guild.id}/${SERVER.LEADERBOARD_CHANNEL_ID}`
+          ),
+
+        new ButtonBuilder()
+          .setCustomId('pp_relaunch')
+          .setLabel('Relancer une partie')
+          .setStyle(ButtonStyle.Secondary)
+      )
+    );
 }
-
 function buildPPCreateModal() {
   const modal = new ModalBuilder()
     .setCustomId('pp_create_modal')
@@ -16732,10 +16786,19 @@ const matchRR = {};
 const pointsUpdates = [];
 
 for (const playerId of allPlayers) {
-  if (isTestGame) {
-    matchRR[playerId] = 0;
-    continue;
-  }
+if (isTestGame) {
+  const member =
+    interaction.guild.members.cache.get(playerId) ||
+    await interaction.guild.members.fetch(playerId)
+      .catch(() => null);
+
+  const isWinner =
+    (winningSide === 'attack' && attackers.includes(playerId)) ||
+    (winningSide === 'defense' && defenders.includes(playerId));
+
+  matchRR[playerId] = getPlayerRRDelta(member, isWinner);
+  continue;
+}
 
   const member =
     interaction.guild.members.cache.get(playerId) ||
