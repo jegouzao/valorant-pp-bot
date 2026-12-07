@@ -6686,7 +6686,7 @@ async function watchQueueListing(search, listing, initial = false) {
     listing
   );
 
-  await WatchNotification.updateOne(
+  const result = await WatchNotification.updateOne(
     {
       searchId: search._id,
       listingKey
@@ -6708,6 +6708,24 @@ async function watchQueueListing(search, listing, initial = false) {
     },
     { upsert: true }
   );
+
+  if (
+    result.matchedCount > 0 &&
+    listing.priceQuality
+  ) {
+    await WatchNotification.updateOne(
+      {
+        searchId: search._id,
+        listingKey,
+        status: 'pending'
+      },
+      {
+        $set: {
+          'listing.priceQuality': listing.priceQuality
+        }
+      }
+    );
+  }
 }
 
 
@@ -7367,7 +7385,14 @@ async function watchDeliverPending() {
           throw new Error('Salon privé introuvable.');
         }
 
-   
+   console.log('[SURVEILLANCE][PRIX_ENVOI]', JSON.stringify({
+  plateforme: notification.platform,
+  annonce: notification.listing.id,
+  titre: notification.listing.title,
+  prix: notification.listing.price,
+  evaluation: notification.listing.priceQuality || null
+}));
+
 const deliveryStartedAt = Date.now();
           const message = await channel.send({
   components: [
