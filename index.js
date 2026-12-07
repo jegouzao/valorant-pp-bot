@@ -378,7 +378,20 @@ function scheduleRegistrationUpdate(guild, game) {
 async function buildPlayerList(guild, playerIds) {
   if (!playerIds.length) return '-# ᴀᴜᴄᴜɴ';
 
-  // Récupération simultanée des membres absents du cache (10 joueurs maximum).
+  let annotations = new Map();
+
+  try {
+    annotations = await getPPPlayerAnnotations(
+      guild,
+      playerIds
+    );
+  } catch (error) {
+    console.error(
+      'Erreur annotations préparation PP :',
+      error
+    );
+  }
+
   const list = await Promise.all(playerIds.map(async id => {
     const member = guild.members.cache.get(id) ||
       await guild.members.fetch(id).catch(() => null);
@@ -391,17 +404,28 @@ async function buildPlayerList(guild, playerIds) {
         .filter(role => RANK_ORDER[role.name] !== undefined)
         .sort((a, b) => RANK_ORDER[a.name] - RANK_ORDER[b.name])
         .first();
+
       if (rankRole) {
         rankEmoji = rankEmojis[rankRole.name] || rankEmojis.Unranked;
         rankValue = RANK_ORDER[rankRole.name];
       }
     }
 
-    return { id, mention: `<@${id}>`, emoji: rankEmoji, rankValue };
+    return {
+      id,
+      mention: `<@${id}>`,
+      emoji: rankEmoji,
+      rankValue,
+      annotation: annotations.get(id) || ''
+    };
   }));
 
   list.sort((a, b) => a.rankValue - b.rankValue);
-  return list.map(p => `- ${p.emoji} ${p.mention}`).join('\n');
+
+  return list.map(p =>
+    `-# ${p.emoji} ${p.mention}` +
+    (p.annotation ? ` · *${p.annotation}*` : '')
+  ).join('\n');
 }
 
 // ===== UPDATE REGISTRATION EMBED =====
