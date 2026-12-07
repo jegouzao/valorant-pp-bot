@@ -14,6 +14,11 @@ const Clip = require('./models/Clip');
 const maps = require('./config/maps');
 const SERVER = require('./config/server');
 const EMOJIS = SERVER.EMOJIS;
+const PP_TEAM_EMOJIS = {
+  ATTACK: '<:attack:1544390412246974605>',
+  DEFENSE: '<:defense:1544390421113995274>',
+  VS: '<:vs:1493359717001724044>'
+};
 const SYSTEM_EMOJIS = {
   JOIN: '<:member_join:1579538913356419282>',
   LEAVE: '<:member_leave:1579538929315741706>',
@@ -698,7 +703,7 @@ const mediaTitle =
         'leaderboard_clips'
       )
       .setLabel(
-        'Voir le classement'
+        'Voir le classement mensuel'
       )
       .setStyle(
         ButtonStyle.Secondary
@@ -10721,6 +10726,93 @@ function buildAnnounceContainer({
   return container;
 }
 
+async function getPPPlayerAnnotations(guild) {
+  const points = await getAllPoints();
+  const champions = await getSeasonChampions();
+
+  const leaderboard = Object.entries(points)
+    .filter(([, stats]) => stats.games > 0)
+    .sort((a, b) => b[1].rr - a[1].rr);
+
+  const previousMonth = getPreviousMonthKey(
+    getParisMonthKey()
+  );
+
+  const annotations = new Map();
+
+  for (const member of guild.members.cache.values()) {
+    const id = member.id;
+    const stats = points[id] || {};
+    const games = stats.games || 0;
+    const wins = stats.wins || 0;
+
+    const position =
+      leaderboard.findIndex(([userId]) => userId === id) + 1;
+
+    const titles = champions.filter(
+      champion => champion.userId === id
+    );
+
+    const previousChampion = titles.find(
+      champion => champion.seasonKey === previousMonth
+    );
+
+    let annotation = '';
+
+    if (previousChampion) {
+      annotation = `Champion de ${previousChampion.seasonLabel}`;
+    }
+
+    else if (position >= 1 && position <= 3) {
+      annotation = `Top ${position} Leaderboard`;
+    }
+
+    else if (titles.length >= 2) {
+      annotation = `${titles.length} fois champion`;
+    }
+
+    else if (games >= 5 && wins === games) {
+      annotation = 'Invaincu ce mois-ci';
+    }
+
+    else if (games === 0) {
+      annotation = 'Première partie du mois';
+    }
+
+    else if ([10, 25, 50, 100, 250, 500].includes(games + 1)) {
+      annotation = `${games + 1}ᵉ partie du mois`;
+    }
+
+    else if (member.premiumSince) {
+      annotation = 'Avantage lié au boost du serveur';
+    }
+
+    else if (member.roles.cache.has(SERVER_TAG_ROLE_ID)) {
+      annotation = 'Avantage lié au tag du serveur';
+    }
+
+    else if (member.roles.cache.has(OG_ROLE_ID)) {
+      annotation = 'Membre OG';
+    }
+
+    else if (member.roles.cache.has(ORGANIZER_ROLE_ID)) {
+      annotation = 'Organisateur';
+    }
+
+    else if (
+      member.joinedTimestamp &&
+      Date.now() - member.joinedTimestamp >=
+        365 * 24 * 60 * 60 * 1000
+    ) {
+      annotation = 'Membre depuis plus d’un an';
+    }
+
+    annotations.set(id, annotation);
+  }
+
+  return annotations;
+}
+
 // ── Container "Partie en cours" ──
 function buildInGameContainer({
   attackersText,
@@ -10734,6 +10826,8 @@ function buildInGameContainer({
       .map(line => `-# ${line}`)
       .join('\n');
 
+  const timestamp = Math.floor(Date.now() / 1000);
+
   return new ContainerBuilder()
     .setAccentColor(EMBED_COLOR)
 
@@ -10742,7 +10836,9 @@ function buildInGameContainer({
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
             `## ${EMOJIS.ORGANIZER} PARTIE EN COURS\n` +
-            `-# Partie organisée par **${footerText}**`
+            `-# Partie lancée par **${footerText}**\n` +
+            `${mapName} — 5v5\n` +
+            `-# <t:${timestamp}:f>`
           )
         )
         .setThumbnailAccessory(
@@ -10756,23 +10852,23 @@ function buildInGameContainer({
         .setSpacing(SeparatorSpacingSize.Small)
     )
 
-.addTextDisplayComponents(
-  new TextDisplayBuilder().setContent(
-    formatTeam(attackersText)
-  )
-)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        formatTeam(attackersText)
+      )
+    )
 
-.addTextDisplayComponents(
-  new TextDisplayBuilder().setContent(
-    '<:vs:1493359717001724044>'
-  )
-)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `## ${PP_TEAM_EMOJIS.VS}`
+      )
+    )
 
-.addTextDisplayComponents(
-  new TextDisplayBuilder().setContent(
-    formatTeam(defendersText)
-  )
-)
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        formatTeam(defendersText)
+      )
+    )
 
     .addSeparatorComponents(
       new SeparatorBuilder()
@@ -10788,25 +10884,35 @@ function buildResultContainer({
   mapImage,
   validatedBy,
   winningSide,
-  guild
+  guild,
+  startedTimestamp
 }) {
   const attackWon = winningSide === 'attack';
 
   const winners = attackWon ? attackers : defenders;
   const losers = attackWon ? defenders : attackers;
 
-  const winnerText = attackWon
-    ? 'ATTAQUANTS'
-    : 'DÉFENSEURS';
+  const winnerEmoji = attackWon
+    ? PP_TEAM_EMOJIS.ATTACK
+    : PP_TEAM_EMOJIS.DEFENSE;
 
-  const loserText = attackWon
-    ? 'DÉFENSEURS'
-    : 'ATTAQUANTS';
+  const loserEmoji = attackWon
+    ? PP_TEAM_EMOJIS.DEFENSE
+    : PP_TEAM_EMOJIS.ATTACK;
 
-  const formatPlayers = (players, small = false) =>
+  const timestamp = Math.floor(Date.now() / 1000);
+
+  const duration = startedTimestamp
+    ? Math.max(
+        0,
+        Math.floor((Date.now() - startedTimestamp) / 60000)
+      )
+    : null;
+
+  const formatPlayers = (players, teamEmoji, small = false) =>
     players.map(player =>
       `${small ? '-# ' : ''}` +
-      `${player.rankEmoji} <@${player.id}>` +
+      `${teamEmoji} ${player.rankEmoji || ''} <@${player.id}>` +
       `${player.rrDisplay || ''}`
     ).join('\n') || '-# Aucun';
 
@@ -10817,8 +10923,11 @@ function buildResultContainer({
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## ${EMOJIS.ORGANIZER} RÉSULTATS ${toSmallCaps(winnerText)}\n` +
-            `-# Partie validée par **${validatedBy}**`
+            `## ${EMOJIS.ORGANIZER} PARTIE TERMINÉE\n` +
+            `-# Partie validée par **${validatedBy}**\n` +
+            `${mapName} — 5v5\n` +
+            `-# <t:${timestamp}:f>` +
+            (duration !== null ? ` · Durée : ${duration} min` : '')
           )
         )
         .setThumbnailAccessory(
@@ -10834,20 +10943,13 @@ function buildResultContainer({
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `**ᴠɪᴄᴛᴏɪʀᴇ — ${toSmallCaps(winnerText)}**\n` +
-        formatPlayers(winners)
+        formatPlayers(winners, winnerEmoji)
       )
-    )
-
-    .addSeparatorComponents(
-      new SeparatorBuilder()
-        .setSpacing(SeparatorSpacingSize.Small)
     )
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `**ᴅᴇꜰᴀɪᴛᴇ — ${toSmallCaps(loserText)}**\n` +
-        formatPlayers(losers, true)
+        formatPlayers(losers, loserEmoji, true)
       )
     )
 
@@ -10859,7 +10961,7 @@ function buildResultContainer({
     .addActionRowComponents(
       new ActionRowBuilder().addComponents(
         new ButtonBuilder()
-          .setLabel('Voir le classement')
+          .setLabel('Voir le classement mensuel du serveur')
           .setStyle(ButtonStyle.Link)
           .setURL(
             `https://discord.com/channels/${guild.id}/${SERVER.LEADERBOARD_CHANNEL_ID}`
@@ -10872,6 +10974,7 @@ function buildResultContainer({
       )
     );
 }
+
 function buildPPCreateModal() {
   const modal = new ModalBuilder()
     .setCustomId('pp_create_modal')
@@ -16478,25 +16581,55 @@ if (!category || category.type !== ChannelType.GuildCategory) {
             }
           }
 
-          const sortTeamByRank = (team) => {
-            let data = [];
-            for (const player of team) {
-              const member = interaction.guild.members.cache.get(player.id) || null;
-              if (!member) continue;
-              const rankRole = member.roles.cache
-  .filter(role => RANK_ORDER[role.name] !== undefined)
-  .sort((a, b) => RANK_ORDER[a.name] - RANK_ORDER[b.name])
-  .first();
-              const rankValue = rankRole ? RANK_ORDER[rankRole.name] : 999;
-              const rankEmoji = rankRole ? rankEmojis[rankRole.name] : rankEmojis.Unranked;
-              data.push({ id: player.id, rankValue, rankEmoji });
-            }
-            data.sort((a, b) => a.rankValue - b.rankValue);
-            return data.map(p => `${p.rankEmoji} <@${p.id}>`).join('\n') || 'Aucun';
-          };
+     const annotations = await getPPPlayerAnnotations(
+  interaction.guild
+);
 
-          const attackersText = sortTeamByRank(game.attackers);
-const defendersText = sortTeamByRank(game.defenders);
+const sortTeamByRank = (team, teamEmoji) => {
+  const data = [];
+
+  for (const player of team) {
+    const member =
+      interaction.guild.members.cache.get(player.id);
+
+    const rankRole = member?.roles.cache
+      .filter(role => RANK_ORDER[role.name] !== undefined)
+      .sort((a, b) => RANK_ORDER[a.name] - RANK_ORDER[b.name])
+      .first();
+
+    const rankValue = rankRole
+      ? RANK_ORDER[rankRole.name]
+      : 999;
+
+    const rankEmoji = rankRole
+      ? rankEmojis[rankRole.name]
+      : rankEmojis.Unranked;
+
+    data.push({
+      id: player.id,
+      rankValue,
+      rankEmoji,
+      annotation: annotations.get(player.id) || ''
+    });
+  }
+
+  data.sort((a, b) => a.rankValue - b.rankValue);
+
+  return data.map(p =>
+    `${teamEmoji} ${p.rankEmoji || ''} <@${p.id}>` +
+    (p.annotation ? ` — ${p.annotation}` : '')
+  ).join('\n') || 'Aucun';
+};
+
+const attackersText = sortTeamByRank(
+  game.attackers,
+  PP_TEAM_EMOJIS.ATTACK
+);
+
+const defendersText = sortTeamByRank(
+  game.defenders,
+  PP_TEAM_EMOJIS.DEFENSE
+);     
 
 
 
@@ -16932,7 +17065,13 @@ const resultContainer = buildResultContainer({
   mapImage: game.mapImage,
   validatedBy: interaction.member.displayName,
   winningSide,
-  guild: interaction.guild
+  guild: interaction.guild,
+  startedTimestamp: game.manageMessageId
+    ? Number(
+        (BigInt(game.manageMessageId) >> 22n) +
+        1420070400000n
+      )
+    : null
 });
 
 
