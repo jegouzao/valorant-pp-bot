@@ -2124,110 +2124,582 @@ function buildPromoSearchModal() {
 // PROMOCODE TRACKER — DIAGNOSTIC DES SOURCES
 // ==========================================
 
-async function testPromoSources() {
-  const sources = [
-    {
-      name: 'Widilo',
-      url: 'https://www.widilo.fr/code-promo/nike'
-    },
-    {
-      name: 'Radins',
-      url: 'https://www.radins.com/code-promo/nike/'
-    },
-    {
-      name: 'Ma Reduc',
-      url: 'https://www.ma-reduc.com/reductions-pour-Nike.php'
-    },
-    {
-      name: 'eBuyClub',
-      url: 'https://www.ebuyclub.com/reduction-nike-1145'
-    }
-  ];
+// ==========================================
+// PROMOCODE TRACKER — MOTEUR DE RECHERCHE
+// ==========================================
 
-  console.log('[PROMO] Diagnostic des offres');
+const promoCache = new Map();
+const promoPending = new Map();
+const promoCooldowns = new Map();
 
-  await Promise.all(sources.map(async source => {
+function normalizePromoMerchant(input) {
+  let value = input.trim().toLowerCase();
+
+  if (
+    /^https?:\/\//i.test(value) ||
+    /^[\w.-]+\.[a-z]{2,}(\/|$)/i.test(value)
+  ) {
     try {
-      const response = await fetch(source.url, {
-        headers: {
-          'User-Agent': 'Boombot/1.0',
-          'Accept': 'text/html,application/xhtml+xml',
-          'Accept-Language': 'fr-FR,fr;q=0.9'
-        },
-        signal: AbortSignal.timeout(10000)
-      });
+      const url = new URL(
+        /^https?:\/\//i.test(value)
+          ? value
+          : `https://${value}`
+      );
 
-      if (!response.ok) {
-        console.log(
-          `[PROMO] ${source.name} | HTTP ${response.status}`
-        );
+      value = url.hostname
+        .replace(/^www\./, '')
+        .replace(/\.(co\.uk|com\.fr|com|fr|net|eu|de|it|es)$/i, '');
+    } catch {
+      return null;
+    }
+  }
+
+  const slug = value
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+  if (slug.length < 2 || slug.length > 80) {
+    return null;
+  }
+
+  return slug;
+}
+
+function cleanPromoText(value = '') {
+  return value
+    .replace(/\s+/g, ' ')
+    .trim();
+}
+
+function safePromoText(value = '') {
+  return cleanPromoText(value)
+    .replace(/[\\`*_~|<>\[\]#@]/g, '')
+    .slice(0, 250);
+}
+
+function getPromoExpiration(text) {
+  const match = text.match(
+    /(?:expire le|valable jusqu['’]?au)\s*:?\s*(\d{2})\/(\d{2})\/(\d{4})/i
+  );
+
+  if (!match) return null;
+
+  return `${match[3]}-${match[2]}-${match[1]}`;
+}
+
+function isPromoExpired(expiration) {
+  if (!expiration) return false;
+
+  const today = new Intl.DateTimeFormat('fr-CA', {
+    timeZone: 'Europe/Paris',
+    year: 'numeric',
+    month: '2-digit',
+    day: '2-digit'
+  }).format(new Date());
+
+  return expiration < today;
+}
+
+async function fetchPromoPage(url) {
+  const response = await fetch(url, {
+    headers: {
+      'User-Agent': 'Boombot/1.0',
+      'Accept': 'text/html,application/xhtml+xml',
+      'Accept-Language': 'fr-FR,fr;q=0.9'
+    },
+    redirect: 'error',
+    signal: AbortSignal.timeout(8000)
+  });
+
+  if (!response.ok) {
+    throw new Error(`HTTP ${response.status}`);
+  }
+
+  const html = await response.text();
+  const $ = cheerio.load(html);
+
+  $('script, style, noscript').remove();
+
+  return $;
+}
+
+function promoPageMatches($, merchant) {
+  const title = $('title').text()
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .replace(/[^a-z0-9]/g, '');
+
+  return title.includes(
+    merchant.replace(/-/g, '')
+  );
+}
+
+function createPromoOffer({
+  title,
+  context,
+  source,
+  url,
+  code = null
+}) {
+  title = cleanPromoText(title);
+  context = cleanPromoText(context);
+
+  if (title.length < 10) return null;
+
+  if (
+    /offre expirée|code expiré|offre terminée/i
+      .test(context)
+  ) {
+    return null;
+  }
+
+  const expiration = getPromoExpiration(context);
+
+  if (isPromoExpired(expiration)) return null;
+
+  // Ne jamais afficher un code masqué ou partiel.
+  if (
+    code &&
+    (
+      !/^[A-Z0-9_-]{3,40}$/i.test(code) ||
+      /XXX|\*|•|…/i.test(code)
+    )
+  ) {
+    code = null;
+  }
+
+  return {
+    title,
+    expiration,
+    source,
+    url,
+    code
+  };
+}
+
+// ==========================================
+// EXTRACTEUR — RADINS
+// ==========================================
+
+async function searchPromoRadins(merchant) {
+  const url =
+    `https://www.radins.com/code-promo/${merchant}/`;
+
+  const $ = await fetchPromoPage(url);
+
+  if (!promoPageMatches($, merchant)) {
+    return { offers: [], url: null };
+  }
+
+  const offers = [];
+
+  $('.ws3vus5').each((_, element) => {
+    const card = $(element);
+    const context = cleanPromoText(card.text());
+
+    if (!/voir le code/i.test(context)) return;
+
+    const title = card
+      .find('._1v8ds7z1')
+      .first()
+      .text();
+
+    const offer = createPromoOffer({
+      title,
+      context,
+      source: 'Radins',
+      url
+    });
+
+    if (offer) offers.push(offer);
+  });
+
+  return { offers, url };
+}
+
+// ==========================================
+// EXTRACTEUR — MA REDUC
+// ==========================================
+
+async function searchPromoMaReduc(merchant) {
+  const name = merchant.charAt(0).toUpperCase() +
+    merchant.slice(1);
+
+  const url =
+    `https://www.ma-reduc.com/reductions-pour-${name}.php`;
+
+  const $ = await fetchPromoPage(url);
+
+  if (!promoPageMatches($, merchant)) {
+    return { offers: [], url: null };
+  }
+
+  const offers = [];
+
+  $('.m-offer.-horizontalCommunity').each((_, element) => {
+    const card = $(element);
+    const context = cleanPromoText(card.text());
+
+    const button = card.find('button.code-promo');
+
+    if (!button.length) return;
+
+    const title = context.match(
+      /Code promo\s+(?:Expire le\s+\d{2}\/\d{2}\/\d{4}\s+)?(.+?)\s+(?:[A-Z0-9*]{3,40}\s+)?Voir le code/i
+    )?.[1];
+
+    if (!title) return;
+
+    const offer = createPromoOffer({
+      title,
+      context,
+      source: 'Ma Reduc',
+      url
+    });
+
+    if (offer) offers.push(offer);
+  });
+
+  return { offers, url };
+}
+
+// ==========================================
+// EXTRACTEUR — EBUYCLUB
+// ==========================================
+
+async function searchPromoEbuyclub(merchant) {
+  const home = 'https://www.ebuyclub.com/';
+  const directory = await fetchPromoPage(home);
+
+  let url = null;
+
+  directory('a[href]').each((_, element) => {
+    if (url) return;
+
+    const href = directory(element).attr('href');
+
+    try {
+      const candidate = new URL(href, home);
+
+      if (candidate.origin !== 'https://www.ebuyclub.com') {
         return;
       }
 
-      const html = await response.text();
-      const $ = cheerio.load(html);
-
-      $('script, style, noscript').remove();
-
-      console.log(
-        `[PROMO] ${source.name}` +
-        ` | HTTP ${response.status}` +
-        ` | Titre : ${$('title').text().trim()}`
+      const match = candidate.pathname.match(
+        /^\/reduction-(.+)-\d+$/
       );
 
-      const candidates = new Set();
+      if (match?.[1] === merchant) {
+        url = candidate.href;
+      }
+    } catch {}
+  });
 
-      $('button, a, span, div, article').each((_, element) => {
-        const node = $(element);
+  if (!url) return { offers: [], url: null };
 
-        const text = node.text()
-          .replace(/\s+/g, ' ')
-          .trim();
+  const $ = await fetchPromoPage(url);
 
-        if (text.length < 3 || text.length > 180) return;
+  if (!promoPageMatches($, merchant)) {
+    return { offers: [], url: null };
+  }
 
-        if (
-          /code promo|voir le code|afficher le code|obtenir le code|expiration|expire le|valable jusqu|code de réduction/i
-            .test(text)
-        ) {
-          const parent = node.parent();
+  const offers = [];
 
-          const parentText = parent.text()
-            .replace(/\s+/g, ' ')
-            .trim()
-            .slice(0, 500);
+  $('.btn-code').each((_, element) => {
+    const button = $(element);
 
-          const result = JSON.stringify({
-            tag: element.tagName,
-            class: node.attr('class') || '',
-            parentClass: parent.attr('class') || '',
-            text,
-            context: parentText
-          });
+    const card = button.closest(
+      'div.relative.border.bg-white'
+    );
 
-          candidates.add(result);
+    if (!card.length) return;
+
+    const context = cleanPromoText(card.text());
+
+    if (!/voir le code/i.test(context)) return;
+
+    const title = card.find(
+      'div.font-bold.cursor-pointer'
+    ).first().text();
+
+    const offer = createPromoOffer({
+      title,
+      context,
+      source: 'eBuyClub',
+      url
+    });
+
+    if (offer) offers.push(offer);
+  });
+
+  return { offers, url };
+}
+
+// ==========================================
+// WIDILO — PAGE MARCHANDE
+// ==========================================
+
+async function searchPromoWidilo(merchant) {
+  const url =
+    `https://www.widilo.fr/code-promo/${merchant}`;
+
+  const $ = await fetchPromoPage(url);
+
+  if (!promoPageMatches($, merchant)) {
+    return { offers: [], url: null };
+  }
+
+  // Aucun sélecteur de véritable code confirmé
+  // lors du diagnostic Nike.
+  return { offers: [], url };
+}
+
+// ==========================================
+// RECHERCHE MULTISOURCE
+// ==========================================
+
+async function searchPromoOffers(merchant) {
+  const now = Date.now();
+
+  for (const [key, entry] of promoCache) {
+    if (entry.expiresAt <= now) {
+      promoCache.delete(key);
+    }
+  }
+
+  const cached = promoCache.get(merchant);
+
+  if (cached) {
+    console.log(`[PROMO] ${merchant} | CACHE`);
+    return cached.data;
+  }
+
+  if (promoPending.has(merchant)) {
+    return promoPending.get(merchant);
+  }
+
+  if (promoPending.size >= 3) {
+    throw new Error('Trop de recherches simultanées.');
+  }
+
+  const operation = (async () => {
+    const sources = [
+      ['Radins', searchPromoRadins],
+      ['Ma Reduc', searchPromoMaReduc],
+      ['eBuyClub', searchPromoEbuyclub],
+      ['Widilo', searchPromoWidilo]
+    ];
+
+    const results = await Promise.all(
+      sources.map(async ([name, search]) => {
+        try {
+          const result = await search(merchant);
+
+          console.log(
+            `[PROMO] ${merchant} | ${name}` +
+            ` | ${result.offers.length} offre(s)`
+          );
+
+          return {
+            name,
+            ...result,
+            success: true
+          };
+        } catch (error) {
+          console.warn(
+            `[PROMO] ${merchant} | ${name}` +
+            ` | ERROR | ${error.message}`
+          );
+
+          return {
+            name,
+            offers: [],
+            url: null,
+            success: false
+          };
         }
-      });
+      })
+    );
 
-      console.log(
-        `[PROMO] ${source.name}` +
-        ` | ${candidates.size} éléments détectés`
-      );
+    const seen = new Set();
 
-      for (const candidate of [...candidates].slice(0, 15)) {
-        console.log(
-          `[PROMO] ${source.name} | ELEMENT | ${candidate}`
+    const offers = results
+      .flatMap(result => result.offers)
+      .filter(offer => {
+        const key = offer.code
+          ? `${offer.code.toUpperCase()}`
+          : offer.title
+              .toLowerCase()
+              .normalize('NFD')
+              .replace(/[\u0300-\u036f]/g, '')
+              .replace(/[^a-z0-9]/g, '');
+
+        if (seen.has(key)) return false;
+
+        seen.add(key);
+        return true;
+      })
+      .sort((a, b) =>
+        Number(Boolean(b.code)) -
+        Number(Boolean(a.code))
+      )
+      .slice(0, PROMO_CONFIG.maxResults);
+
+    const data = {
+      merchant,
+      offers,
+      sources: results,
+      searchedAt: Date.now()
+    };
+
+    if (results.some(result => result.success)) {
+      if (promoCache.size >= 200) {
+        promoCache.delete(
+          promoCache.keys().next().value
         );
       }
 
-    } catch (error) {
-      console.log(
-        `[PROMO] ${source.name} | ERROR | ${error.message}`
-      );
+      promoCache.set(merchant, {
+        data,
+        expiresAt:
+          Date.now() +
+          (results.every(result => result.success)
+            ? PROMO_CONFIG.cacheDuration
+            : 60 * 1000)
+      });
     }
-  }));
 
-  console.log('[PROMO] Fin du diagnostic des offres');
+    return data;
+  })();
+
+  promoPending.set(merchant, operation);
+
+  try {
+    return await operation;
+  } finally {
+    promoPending.delete(merchant);
+  }
+}
+
+function buildPromoResults(data) {
+  const merchant = data.merchant
+    .replace(/-/g, ' ')
+    .toUpperCase();
+
+  const offers = data.offers.filter(
+    offer => !isPromoExpired(offer.expiration)
+  );
+
+  const container = new ContainerBuilder()
+    .setAccentColor(EMBED_COLOR);
+
+  const addText = content => {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(content)
+    );
+  };
+
+  const addSeparator = () => {
+    container.addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    );
+  };
+
+  addText(
+    `# ${PROMO_CONFIG.emoji} ${merchant}\n` +
+    `-# ${offers.length} offre(s) promotionnelle(s) détectée(s)`
+  );
+
+  if (!offers.length) {
+    addSeparator();
+
+    addText(
+      '**Aucun code promotionnel identifié**\n' +
+      '-# Consulte les sources disponibles ci-dessous. ' +
+      'Certaines offres peuvent ne pas être accessibles au bot.'
+    );
+  }
+
+  for (const offer of offers) {
+    addSeparator();
+
+    const expiration = offer.expiration
+      ? offer.expiration.split('-').reverse().join('/')
+      : 'Non communiquée';
+
+    addText(
+      `**${safePromoText(offer.title)}**\n` +
+      (
+        offer.code
+          ? `Code : \`${offer.code}\`\n`
+          : '-# Code à consulter sur la source.\n'
+      ) +
+      `-# Expiration : ${expiration}\n` +
+      `-# Source : ${offer.source}`
+    );
+
+    container.addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setLabel('Consulter l’offre')
+          .setStyle(ButtonStyle.Link)
+          .setURL(offer.url)
+      )
+    );
+  }
+
+  addSeparator();
+
+  const availableSources = data.sources.filter(
+    source => source.url
+  );
+
+  const failedSources = data.sources.filter(
+    source => !source.success
+  );
+
+  if (availableSources.length) {
+    addText('**Consulter les sources**');
+
+    container.addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        availableSources.map(source =>
+          new ButtonBuilder()
+            .setLabel(source.name)
+            .setStyle(ButtonStyle.Link)
+            .setURL(source.url)
+        )
+      )
+    );
+  }
+
+  if (failedSources.length) {
+    addText(
+      '-# Sources indisponibles : ' +
+      failedSources.map(source => source.name).join(', ')
+    );
+  }
+
+  addText(
+    `-# Recherche effectuée <t:${Math.floor(data.searchedAt / 1000)}:R>\n` +
+    '-# La validité des offres n’est pas garantie lors du paiement.'
+  );
+
+  container.addActionRowComponents(
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId('promo_search')
+        .setLabel('Nouvelle recherche')
+        .setStyle(ButtonStyle.Secondary)
+    )
+  );
+
+  return container;
 }
 
 const REFERRAL_OFFERS = {};
@@ -10126,12 +10598,7 @@ try {
   );
 }
 
-testPromoSources().catch(error => {
-  console.error(
-    '[PROMO] Erreur diagnostic :',
-    error.message
-  );
-});
+
 
 try {
   await publishWatchPublicPanel(guild);
@@ -11496,27 +11963,66 @@ if (interaction.customId?.startsWith('promo_')) {
   }
 
   if (
-    interaction.isModalSubmit() &&
-    interaction.customId === 'promo_search_modal'
-  ) {
-    const merchant = interaction.fields
-      .getTextInputValue('promo_merchant')
-      .trim();
+  interaction.isModalSubmit() &&
+  interaction.customId === 'promo_search_modal'
+) {
+  const input = interaction.fields
+    .getTextInputValue('promo_merchant')
+    .trim();
 
-    if (merchant.length < 2) {
-      return interaction.reply({
-        content: 'Renseigne un nom de marchand valide.',
-        flags: MessageFlags.Ephemeral
-      });
-    }
+  const merchant = normalizePromoMerchant(input);
 
+  if (!merchant) {
     return interaction.reply({
-      content:
-        'Le moteur de recherche de codes promotionnels ' +
-        'est actuellement en cours de configuration.',
+      content: 'Renseigne un nom de marchand valide.',
       flags: MessageFlags.Ephemeral
     });
   }
+
+  const now = Date.now();
+
+  for (const [id, timestamp] of promoCooldowns) {
+    if (now - timestamp >= 15000) {
+      promoCooldowns.delete(id);
+    }
+  }
+
+  if (promoCooldowns.has(interaction.user.id)) {
+    return interaction.reply({
+      content:
+        'Patiente quelques secondes avant de relancer une recherche.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  promoCooldowns.set(interaction.user.id, now);
+
+  await interaction.deferReply({
+    flags: MessageFlags.Ephemeral
+  });
+
+  try {
+    const data = await searchPromoOffers(merchant);
+
+    return await interaction.editReply({
+      components: [buildPromoResults(data)],
+      flags: MessageFlags.IsComponentsV2,
+      allowedMentions: { parse: [] }
+    });
+
+  } catch (error) {
+    console.error(
+      '[PROMO] Erreur recherche :',
+      error.message
+    );
+
+    return interaction.editReply({
+      content:
+        'La recherche est temporairement indisponible. ' +
+        'Réessaie dans quelques instants.'
+    });
+  }
+}
 
   return;
 }
