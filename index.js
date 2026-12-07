@@ -522,7 +522,8 @@ const MUSIC_CONFIG = {
   jamChannelId: '1579544942668152883',
   playlistsChannelId: '1579544968614125658',
   roleId: '1579545077620023558',
-  emoji: '<:music:1493618464571789554>'
+  emoji: '<:music:1579546466362597497>',
+panelEmoji: '<:music:1493618464571789554>'
 };
 
 const PROMO_CONFIG = {
@@ -1906,7 +1907,7 @@ function buildMusicPanel() {
   };
 
 addText(
-  `# ${MUSIC_CONFIG.emoji} Espace musical\n` +
+  `# ${MUSIC_CONFIG.panelEmoji} Espace musical\n` +
   '-# Associe ton profil Spotify, partage tes playlists ' +
   'et écoute de la musique avec les autres membres du serveur.'
 );
