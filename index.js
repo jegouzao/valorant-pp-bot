@@ -5850,6 +5850,29 @@ const priceComparable =
   !/\d[\s\u00a0\u202f]\d{3}(?:[.,]\d+)?\s*€/.test(text);
 
 
+  if (listings.size < 5) {
+  console.log('[VINTED][PRIX_DEBUG]', JSON.stringify({
+    title,
+    rawTitle,
+    text: text.slice(0, 500),
+    prices,
+    contextPrices,
+    price,
+    priceComparable,
+
+    checks: {
+      noPriceInTitle: !rawTitle.includes('€'),
+      exactlyTwoPrices: contextPrices.length === 2,
+      positivePrice: contextPrices[0] > 0,
+      increasingPrices: contextPrices[1] > contextPrices[0],
+      validRatio: contextPrices[1] / contextPrices[0] <= 1.35,
+      matchingPrice: contextPrices[1] === price,
+      noThousandsSeparator:
+        !/\d[\s\u00a0\u202f]\d{3}(?:[.,]\d+)?\s*€/.test(text)
+    }
+  }));
+}
+
 listings.set(id, {
       id,
       title: title.slice(0, 300),
