@@ -14,6 +14,13 @@ const Clip = require('./models/Clip');
 const maps = require('./config/maps');
 const SERVER = require('./config/server');
 const EMOJIS = SERVER.EMOJIS;
+const SYSTEM_EMOJIS = {
+  JOIN: '<:member_join:1579538913356419282>',
+  LEAVE: '<:member_leave:1579538929315741706>',
+  TIMEOUT: '<:member_timeout:1579538949569781811>',
+  BAN: '<:member_ban:1579538963431952436>',
+  RESTRICTED: '<:member_restricted:1579538975805153450>'
+};
 const mongoose = require('mongoose');
 
 const {
@@ -477,6 +484,33 @@ const {
   ROLE_JOUEUR_PP,
   ROLE_VALORANT
 } = SERVER;
+const MUSIC_CONFIG = {
+  categoryId: '1579544636337295362',
+  panelChannelId: '1579544904630141083',
+  jamChannelId: '1579544942668152883',
+  playlistsChannelId: '1579544968614125658',
+  roleId: '1579545077620023558'
+};
+
+const PROMO_CONFIG = {
+  channelId: '1579544167087087688',
+  roleId: '1579545120146063472'
+};
+
+const MUSIC_CONFIG = {
+  categoryId: '1579544636337295362',
+  panelChannelId: '1579544904630141083',
+  jamChannelId: '1579544942668152883',
+  playlistsChannelId: '1579544968614125658',
+  roleId: '1579545077620023558',
+  emoji: '<:music:1579546466362597497>'
+};
+
+const PROMO_CONFIG = {
+  channelId: '1579544167087087688',
+  roleId: SERVER.ROLE_BONS_PLANS
+};
+
 const PERSONALIZATION_CONFIG = {
   channelId: SERVER.ONBOARDING_CHANNEL_ID,
 
@@ -494,16 +528,34 @@ const PERSONALIZATION_CONFIG = {
       description: 'Cinéma, Letterboxd et watchparties'
     },
     {
-      roleId: SERVER.ROLE_BONS_PLANS,
-      label: 'Bons plans',
-      emoji: EMOJIS.BONS_PLANS,
-      description: 'Offres, parrainages et aides publiques'
-    },
+  roleId: SERVER.ROLE_BONS_PLANS,
+  label: 'Bons plans',
+  emoji: EMOJIS.BONS_PLANS,
+  description: 'Parrainages, codes promotionnels et aides publiques'
+},
+{
+  roleId: MUSIC_CONFIG.roleId,
+  label: 'Quatrième Art',
+  emoji: MUSIC_CONFIG.emoji,
+  description: 'Spotify, playlists et sessions Jam'
+},
     {
       roleId: SERVER.ROLE_SURVEILLANCE,
       label: 'Surveillance',
       emoji: EMOJIS.SURVEILLANCE,
       description: 'Surveillance des annonces en ligne'
+    },
+    {
+      roleId: MUSIC_CONFIG.roleId,
+      label: 'Musique',
+      emoji: '🎵',
+      description: 'Spotify, playlists et sessions Jam'
+    },
+    {
+      roleId: PROMO_CONFIG.roleId,
+      label: 'Codes promotionnels',
+      emoji: '🏷️',
+      description: 'Recherche de codes promotionnels'
     }
   ]
 };
@@ -645,7 +697,7 @@ const mediaTitle =
 
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          `## ${EMOJIS.CLIP} ${mediaTitle} DE <@${clip.authorId}>\n`
+          `-# ${EMOJIS.CLIP} ${mediaTitle} DE <@${clip.authorId}>\n`
         )
       )
 
@@ -789,6 +841,8 @@ async function fetchVanityUses(guild) {
 
 
 const memberJoinQueues = new Map();
+
+const processedMemberJoins = new Set();
 
 function queueMemberJoin(member, handler) {
   const guildId = member.guild.id;
@@ -1519,74 +1573,82 @@ function buildPersonalizationPanel() {
     {
       emoji: EMOJIS.VALORANT,
       title: 'VALORANT',
-      description:
-        'Rejoins la communauté VALORANT, participe à des parties personnalisées en 5v5, affronte des joueurs de tous niveaux et progresse dans le classement mensuel.',
       details:
-        'Parties privées · Classement RR · Équilibrage automatique · Clips'
+        'Parties privées · Classement RR · Équilibrage automatique · Bibliothèque de clips',
+      description:
+        'Rejoins la communauté VALORANT, participe à des parties personnalisées en 5v5, affronte des joueurs de tous niveaux et progresse dans le classement mensuel.'
     },
     {
       emoji: EMOJIS.CINEMA,
       title: 'Septième Art',
-      description:
-        'Découvre de nouveaux films grâce à la roulette Letterboxd, partage tes découvertes, échange autour des œuvres visionnées et regarde des films avec les autres membres.',
       details:
-        'Cinéroulette · Watchlist · Discussions · Watchparties'
+        'Cinéroulette · Watchlist · Discussions · Watchparties',
+      description:
+        'Découvre de nouveaux films grâce à la roulette Letterboxd, partage tes découvertes et regarde des films avec les autres membres.'
     },
     {
-      emoji: EMOJIS.BONS_PLANS,
-      title: 'Bons plans',
-      description:
-        'Accède à une sélection d’offres promotionnelles, de primes de parrainage et de dispositifs d’aide publique pour découvrir de nouvelles opportunités et réaliser des économies.',
-      details:
-        'Banques · Investissement · Cashback · Parrainages · Aides et droits'
-    },
+  emoji: MUSIC_CONFIG.emoji,
+  title: 'Quatrième Art',
+  details:
+    'Spotify · Playlists · Jam',
+  description:
+    'Associe ton profil Spotify, partage tes playlists et écoute de la musique avec les autres membres.'
+},
+{
+  emoji: EMOJIS.BONS_PLANS,
+  title: 'Bons plans',
+  details:
+    'Banques · Investissement · Cashback · Parrainages · Codes promotionnels · Aides et droits',
+  description:
+    'Découvre les offres promotionnelles, les primes de parrainage, les codes de réduction et les aides publiques pour réaliser des économies.'
+},
     {
-      emoji: EMOJIS.SURVEILLANCE,
-      title: 'Surveillance',
-      description:
-        'Crée tes propres recherches automatisées sur les plateformes de seconde main et reçois les nouvelles annonces correspondant à tes critères dans tes salons privés.',
-      details:
-        'Vinted · Leboncoin · eBay · Alertes personnalisées'
-    }
+  emoji: EMOJIS.SURVEILLANCE,
+  title: 'Surveillance',
+  details:
+    'Vinted · Leboncoin · eBay · Alertes personnalisées',
+  description:
+    'Crée tes recherches automatisées et reçois les nouvelles annonces correspondant à tes critères dans tes salons privés.'
+},
+{
+  emoji: '🎵',
+  title: 'Musique',
+  details:
+    'Spotify · Playlists · Jam',
+  description:
+    'Associe ton profil Spotify, partage tes playlists et écoute de la musique avec les autres membres.'
+},
+{
+  emoji: '🏷️',
+  title: 'Codes promotionnels',
+  details:
+    'Recherche de codes · Réductions · Économies',
+  description:
+    'Recherche les codes promotionnels potentiellement actifs pour le site marchand de ton choix.'
+}
   ];
 
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-`# ${EMOJIS.PERSONALIZATION} PERSONNALISE TON EXPÉRIENCE\n` +
-'-# Notre communauté rassemble plusieurs univers. ' +
-'Sélectionne ceux qui t’intéressent pour accéder ' +
-'aux salons et fonctionnalités qui te correspondent.'
+      `# ${EMOJIS.PERSONALIZATION} PERSONNALISE TON EXPÉRIENCE\n` +
+      '-# Sélectionne ce qui t’intéresse pour personnaliser les salons et les rôles de ton serveur. Tu pourras modifier tes choix à tout moment.'
     )
   );
 
-  container
-    .addSeparatorComponents(
-      new SeparatorBuilder()
-        .setDivider(true)
-        .setSpacing(SeparatorSpacingSize.Small)
-    )
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        '**Quels sont tes centres d’intérêt ?**'
-      )
-    );
-
-  for (const [index, section] of sections.entries()) {
-    if (index > 0) {
-      container.addSeparatorComponents(
+  for (const section of sections) {
+    container
+      .addSeparatorComponents(
         new SeparatorBuilder()
           .setDivider(true)
           .setSpacing(SeparatorSpacingSize.Small)
-      );
-    }
-
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `## ${section.emoji} ${section.title}\n` +
-`-# ${section.description}\n` +
-`-# ${section.details}`
       )
-    );
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `## ${section.emoji} ${section.title}\n` +
+          `${section.details}\n` +
+          `-# ${section.description}`
+        )
+      );
   }
 
   container
@@ -1595,19 +1657,11 @@ function buildPersonalizationPanel() {
         .setDivider(true)
         .setSpacing(SeparatorSpacingSize.Small)
     )
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        '**À toi de composer ton expérience.**\n' +
-        '-# Tu peux sélectionner plusieurs univers et modifier ' +
-        'tes préférences à tout moment. Seuls les espaces ' +
-        'sélectionnés seront visibles sur ton serveur.'
-      )
-    )
     .addActionRowComponents(
       new ActionRowBuilder().addComponents(
         new ButtonBuilder()
           .setCustomId('personalization_open')
-          .setLabel('Personnaliser mon expérience')
+          .setLabel('Sélectionner les espaces auxquels je souhaite accéder')
           .setStyle(ButtonStyle.Secondary)
       )
     );
@@ -1786,6 +1840,135 @@ async function publishPersonalizationPanel(guild) {
 
   console.log('✅ Personnalisation — Panneau synchronisé');
 }
+
+// ==========================================
+// ESPACE QUATRIÈME ART — PANNEAU MUSICAL
+// ==========================================
+
+function buildMusicPanel() {
+  const container = new ContainerBuilder();
+
+  const addText = content => {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(content)
+    );
+  };
+
+  const addSeparator = () => {
+    container.addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    );
+  };
+
+  addText(
+    `# ${MUSIC_CONFIG.emoji} ESPACE MUSICAL\n` +
+    'Associe ton profil Spotify, partage tes playlists ' +
+    'et écoute de la musique avec les autres membres du serveur.'
+  );
+
+  addSeparator();
+
+  addText(
+    '## Mon profil Spotify\n' +
+    '-# Associe ton compte et accède à ton espace musical personnel.'
+  );
+
+  container.addActionRowComponents(
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId('music_connect')
+        .setLabel('Associer mon profil Spotify')
+        .setStyle(ButtonStyle.Success),
+
+      new ButtonBuilder()
+        .setCustomId('music_profile')
+        .setLabel('Mon profil')
+        .setStyle(ButtonStyle.Secondary)
+    )
+  );
+
+  addSeparator();
+
+  addText(
+    '## Spotify Jam\n' +
+    '-# Partage une session d’écoute collective et invite les autres membres à te rejoindre.'
+  );
+
+  container.addActionRowComponents(
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId('music_share_jam')
+        .setLabel('Partager une Jam')
+        .setStyle(ButtonStyle.Secondary)
+    )
+  );
+
+  addSeparator();
+
+  addText(
+    '## Playlists\n' +
+    '-# Partage tes playlists et découvre les goûts musicaux de la communauté.'
+  );
+
+  container.addActionRowComponents(
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId('music_share_playlist')
+        .setLabel('Partager une playlist')
+        .setStyle(ButtonStyle.Secondary)
+    )
+  );
+
+  return container;
+}
+
+async function publishMusicPanel(guild) {
+  const channel = await guild.channels.fetch(
+    MUSIC_CONFIG.panelChannelId
+  );
+
+  if (!channel?.isTextBased()) {
+    throw new Error('Salon espace musical introuvable.');
+  }
+
+  const key = `musicPanel_${guild.id}`;
+  const saved = await getConfigValue(key, null);
+
+  let message = null;
+
+  if (saved?.messageId) {
+    try {
+      message = await channel.messages.fetch(
+        saved.messageId
+      );
+    } catch (error) {
+      if (error.code !== 10008) throw error;
+    }
+  }
+
+  const container = buildMusicPanel();
+
+  if (message) {
+    await message.edit({
+      components: [container]
+    });
+  } else {
+    message = await channel.send({
+      components: [container],
+      flags: MessageFlags.IsComponentsV2
+    });
+  }
+
+  await setConfigValue(key, {
+    channelId: channel.id,
+    messageId: message.id
+  });
+
+  console.log('✅ Musique — Panneau synchronisé');
+}
+
 const REFERRAL_OFFERS = {};
 
 
@@ -3240,27 +3423,13 @@ const uniqueProviders = [
 ];
 
 const providerNames = uniqueProviders
-  .slice(0, 8)
+  .slice(0, 3)
   .map(provider => provider.provider_name)
   .join(' · ');
 
-const remainingProviders = Math.max(
-  0,
-  uniqueProviders.length - 8
-);
-
 addText(
-  '-# **Disponibilités en France**\n' +
-  (
-    providerNames
-      ? `-# ${providerNames}` +
-        (
-          remainingProviders
-            ? ` · +${remainingProviders}`
-            : ''
-        )
-      : '-# Aucune disponibilité renseignée.'
-  )
+  '-# **Disponibilités en France :** ' +
+  (providerNames || 'Non renseignées')
 );
 
 
@@ -3282,7 +3451,7 @@ const trailer =
 
 const buttons = [
   new ButtonBuilder()
-    .setLabel('Page Letterboxd')
+    .setLabel('Letterboxd')
     .setStyle(ButtonStyle.Link)
     .setURL(film.url)
 ];
@@ -3299,12 +3468,6 @@ if (trailer) {
 }
 
 if (!selectedBy) {
-  buttons.push(
-    new ButtonBuilder()
-      .setCustomId('letterboxd_select')
-      .setLabel('Sélectionner')
-      .setStyle(ButtonStyle.Secondary)
-  );
 
   if (source !== 'Proposition manuelle') {
     buttons.push(
@@ -3314,7 +3477,16 @@ if (!selectedBy) {
         .setStyle(ButtonStyle.Secondary)
     );
   }
+
+  buttons.push(
+    new ButtonBuilder()
+      .setCustomId('letterboxd_select')
+      .setLabel('Sélectionner ce film')
+      .setStyle(ButtonStyle.Success)
+  );
+
 } else {
+
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
       `-# Film sélectionné par <@${selectedBy}>`
@@ -3324,16 +3496,20 @@ if (!selectedBy) {
   buttons.push(
     new ButtonBuilder()
       .setCustomId(`letterboxd_voice_${movie.id}`)
-      .setLabel('Lancer une Watchparty')
+      .setLabel('Lancer une watchparty')
       .setStyle(ButtonStyle.Secondary)
+  );
+
+  buttons.push(
+    new ButtonBuilder()
+      .setLabel('Voir en streaming gratuit')
+      .setStyle(ButtonStyle.Link)
+      .setURL('https://recherche-stream.xyz')
   );
 }
 
-
 addText(
-  '-# Ce produit utilise l’API TMDB, mais n’est ' +
-  'ni approuvé ni certifié par TMDB.\n' +
-  '-# Disponibilités fournies par JustWatch.'
+  '-# Informations fournies via l’API TMDB et JustWatch.'
 );
 
 container.addSeparatorComponents(separator());
@@ -3681,10 +3857,10 @@ function buildWatchMainPanel(guild, count = 0) {
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
           `## ${emoji} ${platform.name}\n` +
-          `-# 1. Ouvre le site [${platform.name}](${platform.url}).\n` +
-          `-# 2. Configure et filtre ta recherche (${platform.filters}).\n` +
-          '-# 3. Trie les annonces de la plus récente à la plus ancienne.\n' +
-          '-# 4. Copie le lien de ta recherche filtrée, puis clique sur le bouton ci-dessous pour le coller.'
+`-# 1. Rends-toi sur [${platform.name}](${platform.url}).\n` +
+'-# 2. Effectue ta recherche et applique tes filtres.\n' +
+'-# 3. Trie les annonces par les plus récentes.\n' +
+'-# 4. Copie le lien et colle-le via le bouton ci-dessous.'
         )
       )
       .addActionRowComponents(
@@ -3705,7 +3881,7 @@ function buildWatchMainPanel(guild, count = 0) {
     new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId('watch_list')
-        .setLabel('Gérer toutes mes surveillances d’annonces')
+        .setLabel('Gérer mes recherches et leurs notifications')
         .setStyle(ButtonStyle.Secondary)
     )
   );
@@ -3760,6 +3936,11 @@ async function publishWatchPublicPanel(guild) {
 const watchDeleteConfirmations = new Map();
 
 async function buildWatchPersonalPanel(guild, userId) {
+  const member =
+    guild.members.cache.get(userId) ||
+    await guild.members.fetch(userId).catch(() => null);
+
+  const displayName = member?.displayName || 'Utilisateur';
   const searches = await WatchSearch.find({
     guildId: guild.id,
     userId
@@ -3769,9 +3950,9 @@ async function buildWatchPersonalPanel(guild, userId) {
     .setAccentColor(EMBED_COLOR)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `# Mes recherches (${searches.length}/${userId === BOT_OWNER_ID ? '∞' : WATCH_CONFIG.maxSearchesPerMember})\n` +
-        '-# Retrouve l’ensemble de tes recherches d’annonces, gère leur statut et personnalise tes notifications à tout moment depuis ce panneau.'
-      )
+      `# <a:status_active:1577264308415504465> Recherche${searches.length > 1 ? 's' : ''} de ${displayName} (${searches.length}/${userId === BOT_OWNER_ID ? '∞' : WATCH_CONFIG.maxSearchesPerMember})\n` +
+      '-# Gère tes recherches et tes notifications en un clic.'
+)
     );
 
   if (!searches.length) {
@@ -3836,7 +4017,7 @@ new ButtonBuilder()
   .setCustomId(
     `watch_personal_${isConfirming ? 'confirm' : 'delete'}_${search._id}`
   )
-  .setLabel(isConfirming ? 'Confirmer' : 'Supprimer')
+  .setLabel(isConfirming ? 'Confirmer' : 'Supprimer la recherche')
   .setStyle(
     isConfirming ? ButtonStyle.Danger : ButtonStyle.Secondary
   ))
@@ -7647,7 +7828,317 @@ function getReferralTitle(offer) {
 }
 
 
+const REFERRAL_EDIT_FIELDS = {
+  identity: {
+    title: 'Titre et récompense',
+    fields: [
+      ['title', 'Nom de la plateforme'],
+      ['bonus', 'Montant de la récompense']
+    ]
+  },
 
+  information: {
+    title: 'Conditions et date',
+    fields: [
+      ['notice', 'Conditions et informations', true],
+      ['verifiedAt', 'Date de vérification']
+    ]
+  },
+
+  steps: {
+    title: 'Étapes du tutoriel',
+    fields: [
+      ['steps', 'Une étape par ligne : titre | détail', true]
+    ]
+  },
+
+  links: {
+    title: 'Liens et code parrain',
+    fields: [
+      ['url', 'Lien de parrainage'],
+      ['referralCode', 'Code de parrainage'],
+      ['signupUrl', 'Lien d’inscription'],
+      ['officialUrl', 'Site officiel'],
+      ['referralTermsUrl', 'Conditions du parrainage']
+    ]
+  },
+
+  status: {
+    title: 'Statut de l’offre',
+    fields: [
+      ['displayStatus', 'available / suspended / coming_soon / auto']
+    ]
+  },
+
+  availability: {
+    title: 'Disponibilités',
+    fields: [
+      ['remainingSlots', 'Places restantes : nombre, ∞ ou vide']
+    ]
+  }
+};
+
+
+async function getReferralEditableOffer(slug) {
+
+  const key = `┃${slug}`;
+  const baseOffer = REFERRAL_OFFERS[key];
+
+  if (!baseOffer) return null;
+
+  const links = await getConfigValue(
+    'referralCustomLinks', {}
+  );
+
+  const codes = await getConfigValue(
+    'referralCustomCodes', {}
+  );
+
+  const overrides = await getConfigValue(
+    `referralOverrides_${slug}`, {}
+  );
+
+  return {
+    ...baseOffer,
+    url: links[key] || baseOffer.url,
+    referralCode: codes[key] || baseOffer.referralCode,
+    ...overrides
+  };
+}
+
+
+function addReferralEditButton(container, offer) {
+
+  container.addActionRowComponents(
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`refedit_open_${offer.slug}`)
+        .setLabel('Mettre à jour la fiche')
+        .setStyle(ButtonStyle.Secondary)
+    )
+  );
+
+  return container;
+}
+
+
+function buildReferralEditor(offer) {
+
+  const container = new ContainerBuilder()
+    .setAccentColor(EMBED_COLOR);
+
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(
+      `# Modification — ${offer.title}\n` +
+      '-# Modifie les informations et la disponibilité de cette offre.'
+    )
+  );
+
+  container.addSeparatorComponents(
+    new SeparatorBuilder()
+      .setSpacing(SeparatorSpacingSize.Small)
+  );
+
+  const groups = [
+    ['identity', 'information'],
+    ['steps', 'links'],
+    ['status', 'availability']
+  ];
+
+  for (const group of groups) {
+
+    const buttons = group
+      .filter(key =>
+        key !== 'availability' ||
+        offer.category !== 'aides'
+      )
+      .map(key =>
+        new ButtonBuilder()
+          .setCustomId(
+            `refedit_field_${key}_${offer.slug}`
+          )
+          .setLabel(REFERRAL_EDIT_FIELDS[key].title)
+          .setStyle(ButtonStyle.Secondary)
+      );
+
+    if (buttons.length) {
+      container.addActionRowComponents(
+        new ActionRowBuilder()
+          .addComponents(...buttons)
+      );
+    }
+  }
+
+  return container;
+}
+
+
+function buildReferralEditModal(offer, group) {
+
+  const config = REFERRAL_EDIT_FIELDS[group];
+
+  const modal = new ModalBuilder()
+    .setCustomId(
+      `refedit_save_${group}_${offer.slug}`
+    )
+    .setTitle(config.title);
+
+  for (const [key, label, paragraph] of config.fields) {
+
+    let value = offer[key];
+
+    if (key === 'steps') {
+      value = (value || [])
+        .map(([title, detail]) =>
+          `${title || ''} | ${detail || ''}`
+        )
+        .join('\n');
+    }
+
+    const input = new TextInputBuilder()
+      .setCustomId(key)
+      .setLabel(label)
+      .setStyle(
+        paragraph
+          ? TextInputStyle.Paragraph
+          : TextInputStyle.Short
+      )
+      .setRequired(key === 'title')
+      .setMaxLength(paragraph ? 4000 : 500);
+
+    if (value !== null && value !== undefined) {
+      const text = String(value);
+
+      if (text.length) {
+        input.setValue(text);
+      }
+    }
+
+    modal.addComponents(
+      new ActionRowBuilder()
+        .addComponents(input)
+    );
+  }
+
+  return modal;
+}
+
+
+function addReferralEditButton(container, offer) {
+
+  container.addActionRowComponents(
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId(`refedit_open_${offer.slug}`)
+        .setLabel('Mettre à jour la fiche')
+        .setStyle(ButtonStyle.Secondary)
+    )
+  );
+
+  return container;
+}
+
+
+function buildReferralEditor(offer) {
+
+  const container = new ContainerBuilder()
+    .setAccentColor(EMBED_COLOR);
+
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(
+      `# Modification — ${offer.title}\n` +
+      '-# Modifie les informations et la disponibilité de cette offre.'
+    )
+  );
+
+  container.addSeparatorComponents(
+    new SeparatorBuilder()
+      .setSpacing(SeparatorSpacingSize.Small)
+  );
+
+  const groups = [
+    ['identity', 'information'],
+    ['steps', 'links'],
+    ['status', 'availability']
+  ];
+
+  for (const group of groups) {
+
+    const buttons = group
+      .filter(key =>
+        key !== 'availability' ||
+        offer.category !== 'aides'
+      )
+      .map(key =>
+        new ButtonBuilder()
+          .setCustomId(
+            `refedit_field_${key}_${offer.slug}`
+          )
+          .setLabel(REFERRAL_EDIT_FIELDS[key].title)
+          .setStyle(ButtonStyle.Secondary)
+      );
+
+    if (buttons.length) {
+      container.addActionRowComponents(
+        new ActionRowBuilder()
+          .addComponents(...buttons)
+      );
+    }
+  }
+
+  return container;
+}
+
+
+function buildReferralEditModal(offer, group) {
+
+  const config = REFERRAL_EDIT_FIELDS[group];
+
+  const modal = new ModalBuilder()
+    .setCustomId(
+      `refedit_save_${group}_${offer.slug}`
+    )
+    .setTitle(config.title);
+
+  for (const [key, label, paragraph] of config.fields) {
+
+    let value = offer[key];
+
+    if (key === 'steps') {
+      value = (value || [])
+        .map(([title, detail]) =>
+          `${title || ''} | ${detail || ''}`
+        )
+        .join('\n');
+    }
+
+    const input = new TextInputBuilder()
+      .setCustomId(key)
+      .setLabel(label)
+      .setStyle(
+        paragraph
+          ? TextInputStyle.Paragraph
+          : TextInputStyle.Short
+      )
+      .setRequired(key === 'title')
+      .setMaxLength(paragraph ? 4000 : 500);
+
+    if (value !== null && value !== undefined) {
+      const text = String(value);
+
+      if (text.length) {
+        input.setValue(text);
+      }
+    }
+
+    modal.addComponents(
+      new ActionRowBuilder()
+        .addComponents(input)
+    );
+  }
+
+  return modal;
+}
 
 
 function buildReferralContainer(offer) {
@@ -7660,6 +8151,47 @@ function buildReferralContainer(offer) {
 
   const isAid = offer.category === 'aides';
   const emoji = offer.emojiText || '';
+
+  const slots = offer.remainingSlots;
+
+const slotGreen = '<a:status_active:1577264308415504465>';
+const slotYellow = '<a:status_pause:1577264319924801617>';
+const slotRed = '<a:status_red:1579535958875836496>';
+const slotBlue = '<a:status_blue:1579535972117520494>';
+
+let availabilityText = null;
+
+if (!isAid) {
+
+  if (slots === '∞') {
+
+    availabilityText =
+      `${slotGreen} Parrainages illimités`;
+
+  } else if (slots === 0) {
+
+    availabilityText =
+      `${slotRed} Limite de parrainage atteinte`;
+
+  } else if (
+    Number.isInteger(slots) &&
+    slots > 0
+  ) {
+
+    const indicator =
+      slots <= 2 ? slotYellow : slotGreen;
+
+    availabilityText =
+      `${indicator} ${slots} place${slots > 1 ? 's' : ''} ` +
+      `de parrainage disponible${slots > 1 ? 's' : ''}`;
+
+  } else {
+
+    availabilityText =
+      `${slotBlue} Disponibilité non renseignée`;
+
+  }
+}
 
   const isPending =
     offer.displayStatus === 'coming_soon' ||
@@ -7681,7 +8213,14 @@ function buildReferralContainer(offer) {
       new TextDisplayBuilder().setContent(`-# ${label}`)
     );
 
-    return container;
+    if (availabilityText) {
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder()
+      .setContent(availabilityText)
+  );
+}
+
+    return addReferralEditButton(container, offer);
   }
 
   const lines = [
@@ -7694,9 +8233,13 @@ function buildReferralContainer(offer) {
     lines.push(`-# Offre vérifiée le ${offer.verifiedAt}`);
   }
 
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(lines.join('\n'))
-  );
+if (availabilityText) {
+  lines.push(availabilityText);
+}
+
+container.addTextDisplayComponents(
+  new TextDisplayBuilder().setContent(lines.join('\n'))
+);
 
   const steps = (offer.steps || [])
     .filter(([title, detail]) => title || detail);
@@ -7790,7 +8333,7 @@ if (!isAid && offer.officialUrl && !offer.referralTermsUrl) {
     new ActionRowBuilder().addComponents(...buttons)
   );
 
-  return container;
+  return addReferralEditButton(container, offer);
 }
 
 
@@ -7849,6 +8392,11 @@ await setConfigValue('referralCustomCodes', savedCodes);
 const isAid = baseOffer.category === 'aides';
 
 
+const overrides = await getConfigValue(
+  `referralOverrides_${baseOffer.slug}`,
+  {}
+);
+
 const offer = {
   ...baseOffer,
   draft: baseOffer.draft,
@@ -7857,7 +8405,8 @@ const offer = {
     : (savedLinks[channelName] || baseOffer.url),
   referralCode: isAid
     ? null
-    : (savedCodes[channelName] || baseOffer.referralCode)
+    : (savedCodes[channelName] || baseOffer.referralCode),
+  ...overrides
 };
 
 
@@ -7880,14 +8429,14 @@ const campaignExpired =
 
 
 offer.displayStatus =
-  baseOffer.displayStatus === 'suspended'
+  offer.displayStatus === 'suspended'
     ? 'suspended'
-    : baseOffer.displayStatus === 'coming_soon'
+    : offer.displayStatus === 'coming_soon'
       ? 'coming_soon'
-      : baseOffer.draft === true
-        ? 'coming_soon'
-        : baseOffer.displayStatus === 'available'
-          ? 'available'
+      : offer.displayStatus === 'available'
+        ? 'available'
+        : offer.draft === true
+          ? 'coming_soon'
           : !isAid && !hasPersonalOffer
             ? 'coming_soon'
             : 'available';
@@ -9292,6 +9841,16 @@ try {
     error.message
   );
 }
+
+try {
+  await publishMusicPanel(guild);
+} catch (error) {
+  console.error(
+    '❌ Initialisation espace musical :',
+    error.message
+  );
+}
+
 try {
   await publishWatchPublicPanel(guild);
   console.log('✅ Surveillance — Panneau synchronisé');
@@ -10275,6 +10834,321 @@ function buildPPCreateModal() {
 // ===== Interaction Handler =====
 client.on('interactionCreate', async (interaction) => {
   try {
+
+    // ==========================================
+// ESPACE MUSICAL — INTERACTIONS
+// ==========================================
+
+if (
+  interaction.isButton() &&
+  interaction.customId.startsWith('music_')
+) {
+  if (
+    interaction.guildId !== process.env.GUILD_ID
+  ) {
+    return;
+  }
+
+  const member = await interaction.guild.members.fetch(
+    interaction.user.id
+  );
+
+  if (
+    !member.roles.cache.has(MUSIC_CONFIG.roleId) &&
+    interaction.user.id !== BOT_OWNER_ID
+  ) {
+    return interaction.reply({
+      content:
+        'Tu dois sélectionner l’espace Quatrième Art ' +
+        'dans le panneau de personnalisation.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  return interaction.reply({
+    content:
+      'Cette fonctionnalité musicale est actuellement en cours de configuration.',
+    flags: MessageFlags.Ephemeral
+  });
+}
+
+    // ==========================================
+// ÉDITION DES FICHES DE PARRAINAGE
+// ==========================================
+
+if (
+  interaction.customId?.startsWith('refedit_')
+) {
+
+  // Accès exclusivement réservé au propriétaire
+  if (
+    interaction.user.id !== BOT_OWNER_ID ||
+    interaction.guildId !== process.env.GUILD_ID
+  ) {
+
+    return interaction.reply({
+      content:
+        'Cette fonctionnalité est réservée au propriétaire du bot.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+
+  // Ouverture du panneau privé
+  if (
+    interaction.isButton() &&
+    interaction.customId.startsWith('refedit_open_')
+  ) {
+
+    const slug = interaction.customId
+      .slice('refedit_open_'.length);
+
+    const offer = await getReferralEditableOffer(slug);
+
+    if (!offer) {
+      return interaction.reply({
+        content: 'Fiche introuvable.',
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    return interaction.reply({
+      components: [
+        buildReferralEditor(offer)
+      ],
+      flags:
+        MessageFlags.Ephemeral |
+        MessageFlags.IsComponentsV2
+    });
+  }
+
+
+  // Ouverture d'un formulaire
+  if (
+    interaction.isButton() &&
+    interaction.customId.startsWith('refedit_field_')
+  ) {
+
+    const data = interaction.customId
+      .slice('refedit_field_'.length);
+
+    const separator = data.indexOf('_');
+
+    const group = data.slice(0, separator);
+    const slug = data.slice(separator + 1);
+
+    const offer = await getReferralEditableOffer(slug);
+
+    if (
+      !offer ||
+      !Object.hasOwn(REFERRAL_EDIT_FIELDS, group) ||
+      (
+        group === 'availability' &&
+        offer.category === 'aides'
+      )
+    ) {
+      return interaction.reply({
+        content: 'Modification indisponible.',
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    return interaction.showModal(
+      buildReferralEditModal(offer, group)
+    );
+  }
+
+
+  // Enregistrement des modifications
+  if (
+    interaction.isModalSubmit() &&
+    interaction.customId.startsWith('refedit_save_')
+  ) {
+
+    const data = interaction.customId
+      .slice('refedit_save_'.length);
+
+    const separator = data.indexOf('_');
+
+    const group = data.slice(0, separator);
+    const slug = data.slice(separator + 1);
+
+    const offer = await getReferralEditableOffer(slug);
+    const config = REFERRAL_EDIT_FIELDS[group];
+
+    if (
+      !offer ||
+      !Object.hasOwn(REFERRAL_EDIT_FIELDS, group) ||
+      (
+        group === 'availability' &&
+        offer.category === 'aides'
+      )
+    ) {
+      return interaction.reply({
+        content: 'Modification indisponible.',
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    const changes = {};
+
+    for (const [key] of config.fields) {
+
+      let value = interaction.fields
+        .getTextInputValue(key)
+        .trim();
+
+
+      // Validation des disponibilités
+      if (key === 'remainingSlots') {
+
+        if (value === '') {
+
+          value = null;
+
+        } else if (value === '∞') {
+
+          value = '∞';
+
+        } else if (
+          /^\d+$/.test(value) &&
+          Number.isSafeInteger(Number(value))
+        ) {
+
+          value = Number(value);
+
+        } else {
+
+          return interaction.reply({
+            content:
+              'Saisis un nombre entier positif, 0, ∞ ou laisse le champ vide.',
+            flags: MessageFlags.Ephemeral
+          });
+        }
+      }
+
+
+      // Validation du statut
+      if (key === 'displayStatus') {
+
+        value = value.toLowerCase();
+
+        if (![
+          'available',
+          'suspended',
+          'coming_soon',
+          'auto'
+        ].includes(value)) {
+
+          return interaction.reply({
+            content:
+              'Statut invalide : available, suspended, coming_soon ou auto.',
+            flags: MessageFlags.Ephemeral
+          });
+        }
+
+        if (value === 'available') {
+          changes.draft = false;
+        }
+      }
+
+
+      // Validation des liens
+      if (
+        [
+          'url',
+          'signupUrl',
+          'officialUrl',
+          'referralTermsUrl'
+        ].includes(key) &&
+        value
+      ) {
+
+        try {
+
+          const parsed = new URL(value);
+
+          if (!['http:', 'https:'].includes(parsed.protocol)) {
+            throw new Error('Protocole invalide');
+          }
+
+        } catch {
+
+          return interaction.reply({
+            content: `Lien invalide : ${key}`,
+            flags: MessageFlags.Ephemeral
+          });
+        }
+      }
+
+
+      // Conversion des étapes
+      if (key === 'steps') {
+
+        value = value
+          .split('\n')
+          .map(line => line.trim())
+          .filter(Boolean)
+          .map(line => {
+
+            const [title, ...details] =
+              line.split('|');
+
+            return [
+              title.trim(),
+              details.join('|').trim()
+            ];
+          });
+
+        if (
+      value.length > 10 ||
+value.some(([title, detail]) =>
+  !title ||
+  title.length + detail.length > 500
+)
+        ) {
+
+          return interaction.reply({
+            content:
+              'Maximum 10 étapes, avec un titre obligatoire et 500 caractères par étape.',
+            flags: MessageFlags.Ephemeral
+          });
+        }
+      }
+
+      changes[key] = value === '' ? null : value;
+    }
+
+
+    await interaction.deferReply({
+      flags: MessageFlags.Ephemeral
+    });
+
+
+    // Sauvegarde permanente dans MongoDB
+    const configKey = `referralOverrides_${slug}`;
+
+    const previous = await getConfigValue(
+      configKey, {}
+    );
+
+    await setConfigValue(configKey, {
+      ...previous,
+      ...changes
+    });
+
+
+    // Actualisation des fiches Discord
+    await syncReferralPanels(interaction.guild);
+
+    return interaction.editReply({
+      content:
+        `✅ Modifications enregistrées pour ${offer.title}.`
+    });
+  }
+
+  return;
+}
 
     // ==========================================
 // CONTRÔLE DES ACCÈS AUX MODULES
@@ -13929,10 +14803,10 @@ if (
   interaction.customId.startsWith('open_referral_ticket_')
 ) {
   const slug = interaction.customId.replace(
-    'open_referral_ticket_', ''
-  );
+  'open_referral_ticket_', ''
+);
 
-  const offer = REFERRAL_OFFERS[`┃${slug}`];
+const offer = await getReferralEditableOffer(slug);
 
   if (!offer) {
     return interaction.reply({
@@ -16754,7 +17628,7 @@ const avatar = await getPermanentAvatar(member.user)
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-           `## ${EMOJIS.JOIN} NOUVEAU MEMBRE\n` +
+           `## ${SYSTEM_EMOJIS.JOIN} NOUVEAU MEMBRE\n` +
 `-# **${member.user.tag}** (<@${member.id}>)\n` +
 `-# Compte Discord créé il y a **${accountAge}**\n` +
 inviterText
@@ -16786,6 +17660,25 @@ try {
 
 
 client.on('guildMemberAdd', async member => {
+
+  if (member.user.bot) return;
+
+  const joinKey =
+    `${member.guild.id}:${member.id}:${member.joinedTimestamp}`;
+
+  if (processedMemberJoins.has(joinKey)) {
+    console.log(
+      `⚠️ Arrivée en doublon ignorée : ${member.id}`
+    );
+    return;
+  }
+
+  processedMemberJoins.add(joinKey);
+
+  setTimeout(() => {
+    processedMemberJoins.delete(joinKey);
+  }, 10 * 60 * 1000).unref();
+
   console.log(`Nouveau membre détecté : ${member.displayName}`);
 
   try {
@@ -16831,7 +17724,7 @@ if (accountAgeDays < MIN_ACCOUNT_AGE_DAYS) {
         new SectionBuilder()
           .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(
-`## ${EMOJIS.WARNING} COMPTE RESTREINT\n` +
+`## ${SYSTEM_EMOJIS.RESTRICTED} COMPTE RESTREINT\n` +
               `-# **${member.user.tag}** (<@${member.id}>)\n` +
               `-# Compte créé il y a seulement **${accountAgeText}**`
             )
@@ -17043,7 +17936,7 @@ client.on('guildMemberRemove', async member => {
         new SectionBuilder()
           .addTextDisplayComponents(
             new TextDisplayBuilder().setContent(
-`## ${EMOJIS.WARNING} DÉPART DU SERVEUR\n` +
+`## ${SYSTEM_EMOJIS.LEAVE} DÉPART DU SERVEUR\n` +
 `-# **${member.user.tag}** (<@${member.id}>)\n` +
 `-# A quitté le serveur après **${serverDuration}**`
             )
@@ -17328,7 +18221,7 @@ const timeoutContainer = new ContainerBuilder()
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
 
-`## ${EMOJIS.WARNING} EXCLUSION TEMPORAIRE\n` +
+`## ${SYSTEM_EMOJIS.TIMEOUT} EXCLUSION TEMPORAIRE\n` +
           `-# **${newMember.user.tag}** (<@${newMember.id}>)\n` +
 `-# L'exclusion prendra fin <t:${endUnix}:R>\n` +
 `-# ${moderatorText}${reason ? ` pour **${reason}**` : ' sans raison précisée'}`
@@ -17634,7 +18527,7 @@ const banContainer = new ContainerBuilder()
     new SectionBuilder()
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-`## ${EMOJIS.WARNING} BANNISSEMENT\n` +
+`## ${SYSTEM_EMOJIS.BAN} BANNISSEMENT\n` +
 `-# **${user.tag}** (<@${user.id}>)\n` +
 `-# A été définitivement exclu du serveur\n` +
 `-# ${moderatorText}${reason ? ` pour **${reason}**` : ' sans raison précisée'}`
@@ -17921,6 +18814,71 @@ const medias = [
     type.startsWith('image/')
   );
 });
+
+// Détection des liens vidéo externes
+const urls = message.content.match(
+  /https?:\/\/[^\s<>]+/gi
+) || [];
+
+const detectedUrls = new Set();
+
+for (const rawUrl of urls) {
+
+  try {
+
+    const url = new URL(
+      rawUrl.replace(/[.,!?;)\]]+$/, '')
+    );
+
+    const host = url.hostname.toLowerCase();
+    const path = url.pathname;
+
+    const isMedal =
+      (host === 'medal.tv' ||
+       host.endsWith('.medal.tv')) &&
+      /\/clips\//i.test(path);
+
+    const isTikTok =
+      host === 'vm.tiktok.com' ||
+      host === 'vt.tiktok.com' ||
+      (
+        (host === 'tiktok.com' ||
+         host.endsWith('.tiktok.com')) &&
+        /\/(video|t)\//i.test(path)
+      );
+
+    const isYouTube =
+      (host === 'youtu.be' && path.length > 1) ||
+      (
+        (host === 'youtube.com' ||
+         host.endsWith('.youtube.com')) &&
+        (
+          (path === '/watch' && url.searchParams.has('v')) ||
+          /^\/(shorts|live|embed)\/[^/]+/i.test(path)
+        )
+      );
+
+    if (!isMedal && !isTikTok && !isYouTube) {
+      continue;
+    }
+
+    const mediaUrl = url.href;
+
+    if (detectedUrls.has(mediaUrl)) {
+      continue;
+    }
+
+    detectedUrls.add(mediaUrl);
+
+    medias.push({
+      url: mediaUrl,
+      contentType: 'video/external'
+    });
+
+  } catch {
+    // Ignorer les liens invalides
+  }
+}
 
 if (!medias.length) {
   return;
