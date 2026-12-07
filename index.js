@@ -11057,7 +11057,7 @@ function buildInGameContainer({
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## ${EMOJIS.ORGANIZER} PARTIE EN COURS\n` +
+            `## ${EMOJIS.ORGANIZER} <a:status_red:1579535958875836496> EN COURS\n` +
             `-# Partie personnalisée lancée par **${footerText}** sur ${mapName}\n` +
             `-# <t:${timestamp}:f>\n` +
             `-# Placez-vous dans la bonne équipe sur le jeu !`
@@ -11147,7 +11147,7 @@ const formatPlayers = (players, teamEmoji, small = false) =>
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## ${EMOJIS.ORGANIZER} PARTIE TERMINÉE\n` +
+            `## ${EMOJIS.ORGANIZER} RÉSULTATS\n` +
             `-# Partie personnalisée validée par **${validatedBy}** sur ${mapName}\n` +
             `-# <t:${timestamp}:f>\n` +
             (duration !== null ? `\n-# Durée de la partie : ${duration} min` : '')
