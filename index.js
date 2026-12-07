@@ -49,7 +49,7 @@ http.createServer((req, res) => {
 }).listen(PORT, () => {
   console.log(`Health server running on port ${PORT}`);
 });
-const TEST_MODE = true;
+const TEST_MODE = false;
 const { 
   Client,
   GatewayIntentBits,
@@ -10927,27 +10927,15 @@ async function getPPPlayerAnnotations(guild, playerIds) {
     // ── ÉVÉNEMENTS HISTORIQUES ──
 
     if (
-      totalGames === 0 &&
-      games === 0 &&
-      titles.length === 0
-    ) {
-      annotation = 'Première partie enregistrée';
-    }
+  historicalMilestones.includes(totalGames + 1)
+) {
+  annotation =
+    `${totalGames + 1}ᵉ partie enregistrée sur le serveur`;
+}
 
-    else if (
-      historicalMilestones.includes(totalGames + 1)
-    ) {
-      annotation =
-        `${totalGames + 1}ᵉ partie enregistrée sur le serveur`;
-    }
-
-    else if (absenceDays >= 30 && games === 0) {
-      annotation = `De retour après ${absenceDays} jours`;
-    }
-
-    else if (yearlyGames === 0 && games === 0) {
-      annotation = 'Première partie enregistrée de l’année';
-    }
+else if (absenceDays >= 30 && games === 0) {
+  annotation = `De retour après ${absenceDays} jours`;
+}
 
     // ── DISTINCTIONS COMPÉTITIVES ──
 
@@ -10981,10 +10969,6 @@ async function getPPPlayerAnnotations(guild, playerIds) {
     }
 
     // ── ACTIVITÉ MENSUELLE ET QUOTIDIENNE ──
-
-    else if (games === 0) {
-      annotation = 'Première partie du mois';
-    }
 
     else if (monthlyMilestones.includes(games + 1)) {
       annotation = `${games + 1}ᵉ partie du mois`;
@@ -11021,6 +11005,10 @@ async function getPPPlayerAnnotations(guild, playerIds) {
     }
 
     // ── ANCIENNETÉ ──
+
+    else if (games === 0) {
+  annotation = 'Première partie du mois';
+}
 
     else if (member.joinedTimestamp) {
       const years = Math.floor(
