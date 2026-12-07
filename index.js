@@ -4416,7 +4416,7 @@ if (!selectedBy) {
   buttons.push(
     new ButtonBuilder()
       .setCustomId(`letterboxd_voice_${movie.id}`)
-      .setLabel('Lancer une watchparty')
+      .setLabel('Watchparty')
       .setStyle(ButtonStyle.Secondary)
   );
 
