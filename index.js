@@ -528,7 +528,10 @@ panelEmoji: '<:music:1493618464571789554>'
 
 const PROMO_CONFIG = {
   channelId: '1579544167087087688',
-  roleId: SERVER.ROLE_BONS_PLANS
+  roleId: SERVER.ROLE_BONS_PLANS,
+  emoji: '<:promocode:1577386635992236234>',
+  cacheDuration: 30 * 60 * 1000,
+  maxResults: 10
 };
 
 const PERSONALIZATION_CONFIG = {
@@ -2011,6 +2014,110 @@ async function publishMusicPanel(guild) {
   });
 
   console.log('✅ Musique — Panneau synchronisé');
+}
+
+// ==========================================
+// PROMOCODE TRACKER
+// ==========================================
+
+function buildPromoPanel() {
+  return new ContainerBuilder()
+    .setAccentColor(EMBED_COLOR)
+
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `# ${PROMO_CONFIG.emoji} Promocode Tracker\n` +
+        '-# Retrouve les codes promotionnels disponibles ' +
+        'et économise sur tes achats en ligne.'
+      )
+    )
+
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '**Rechercher des codes promotionnels**\n' +
+        '-# Renseigne le nom ou l’adresse du site marchand ' +
+        'pour retrouver les codes promotionnels disponibles.\n' +
+        '-# Les résultats de tes recherches sont privés.'
+      )
+    )
+
+    .addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        new ButtonBuilder()
+          .setCustomId('promo_search')
+          .setLabel('Rechercher des codes promotionnels')
+          .setStyle(ButtonStyle.Secondary)
+      )
+    );
+}
+
+async function publishPromoPanel(guild) {
+  const channel = await guild.channels.fetch(
+    PROMO_CONFIG.channelId
+  );
+
+  if (!channel?.isTextBased()) {
+    throw new Error('Salon Promocode Tracker introuvable.');
+  }
+
+  const key = `promoPanel_${guild.id}`;
+  const saved = await getConfigValue(key, null);
+
+  let message = null;
+
+  if (saved?.messageId) {
+    try {
+      message = await channel.messages.fetch(
+        saved.messageId
+      );
+    } catch (error) {
+      if (error.code !== 10008) throw error;
+    }
+  }
+
+  const container = buildPromoPanel();
+
+  if (message) {
+    await message.edit({
+      components: [container]
+    });
+  } else {
+    message = await channel.send({
+      components: [container],
+      flags: MessageFlags.IsComponentsV2
+    });
+  }
+
+  await setConfigValue(key, {
+    channelId: channel.id,
+    messageId: message.id
+  });
+
+  console.log('✅ Promocode Tracker — Panneau synchronisé');
+}
+
+function buildPromoSearchModal() {
+  return new ModalBuilder()
+    .setCustomId('promo_search_modal')
+    .setTitle('Recherche de codes promotionnels')
+    .addComponents(
+      new ActionRowBuilder().addComponents(
+        new TextInputBuilder()
+          .setCustomId('promo_merchant')
+          .setLabel('Nom ou adresse du site marchand')
+          .setPlaceholder('ASOS, Nike, amazon.fr...')
+          .setStyle(TextInputStyle.Short)
+          .setMinLength(2)
+          .setMaxLength(200)
+          .setRequired(true)
+      )
+    );
 }
 
 const REFERRAL_OFFERS = {};
@@ -3885,7 +3992,7 @@ function buildWatchMainPanel(guild, count = 0) {
     .setAccentColor(EMBED_COLOR)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `# ${EMOJIS.SURVEILLANCE} SURVEILLANCE DES ANNONCES\n` +
+        `# <:surveillance:1579620102511530107> SURVEILLANCE DES ANNONCES\n` +
         '-# Crée et gère tes recherches sur Leboncoin, Vinted et eBay.'
       )
     )
@@ -9901,6 +10008,15 @@ try {
 }
 
 try {
+  await publishPromoPanel(guild);
+} catch (error) {
+  console.error(
+    '❌ Initialisation Promocode Tracker :',
+    error.message
+  );
+}
+
+try {
   await publishWatchPublicPanel(guild);
   console.log('✅ Surveillance — Panneau synchronisé');
 } catch (error) {
@@ -11223,6 +11339,70 @@ function buildPPCreateModal() {
 // ===== Interaction Handler =====
 client.on('interactionCreate', async (interaction) => {
   try {
+
+    // ==========================================
+// PROMOCODE TRACKER — INTERACTIONS
+// ==========================================
+
+if (interaction.customId?.startsWith('promo_')) {
+
+  if (
+    !interaction.inGuild() ||
+    interaction.guildId !== process.env.GUILD_ID
+  ) {
+    return;
+  }
+
+  const member = await interaction.guild.members.fetch(
+    interaction.user.id
+  );
+
+  if (
+    !member.roles.cache.has(PROMO_CONFIG.roleId) &&
+    interaction.user.id !== BOT_OWNER_ID
+  ) {
+    return interaction.reply({
+      content:
+        'Tu dois sélectionner l’espace Bons plans ' +
+        'dans le panneau de personnalisation.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  if (
+    interaction.isButton() &&
+    interaction.customId === 'promo_search'
+  ) {
+    return interaction.showModal(
+      buildPromoSearchModal()
+    );
+  }
+
+  if (
+    interaction.isModalSubmit() &&
+    interaction.customId === 'promo_search_modal'
+  ) {
+    const merchant = interaction.fields
+      .getTextInputValue('promo_merchant')
+      .trim();
+
+    if (merchant.length < 2) {
+      return interaction.reply({
+        content: 'Renseigne un nom de marchand valide.',
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    return interaction.reply({
+      content:
+        'Le moteur de recherche de codes promotionnels ' +
+        'est actuellement en cours de configuration.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  return;
+}
 
     // ==========================================
 // ESPACE MUSICAL — INTERACTIONS
