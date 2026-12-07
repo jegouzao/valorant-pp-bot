@@ -1687,7 +1687,7 @@ function buildPersonalizationPanel() {
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
           `## ${section.emoji} ${section.title}\n` +
-          `${section.details}\n` +
+          `-# **${section.details}**\n` +
           `-# ${section.description}`
         )
       );
