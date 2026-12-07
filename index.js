@@ -1665,7 +1665,7 @@ function buildPersonalizationPanel() {
     emoji: EMOJIS.BONS_PLANS,
     title: 'Bons plans',
     details:
-      'Banques · Investissement · Cashback · Parrainages · Codes promotionnels · Aides et droits',
+      'Cashback · Parrainages · Codes promotionnels · Aides de l’état et droits',
     description:
       'Découvre les offres promotionnelles, les primes de parrainage, les codes de réduction et les aides publiques pour réaliser des économies.'
   }
