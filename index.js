@@ -5848,7 +5848,6 @@ const priceComparable =
   contextPrices[1] / contextPrices[0] <= 1.35 &&
   contextPrices[1] === price &&
   !/\d[\s\u00a0\u202f]\d{3}(?:[.,]\d+)?\s*€/.test(text);
-}
 
 listings.set(id, {
       id,
