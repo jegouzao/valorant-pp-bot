@@ -4422,7 +4422,7 @@ if (!selectedBy) {
 
   buttons.push(
     new ButtonBuilder()
-      .setLabel('Voir en streaming gratuit')
+      .setLabel('Streaming gratuit')
       .setStyle(ButtonStyle.Link)
       .setURL('https://recherche-stream.xyz')
   );
