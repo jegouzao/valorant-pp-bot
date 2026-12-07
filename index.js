@@ -534,38 +534,38 @@ const PROMO_CONFIG = {
 const PERSONALIZATION_CONFIG = {
   channelId: SERVER.ONBOARDING_CHANNEL_ID,
 
-  interests: [
-    {
-      roleId: ROLE_VALORANT,
-      label: 'VALORANT',
-      emoji: EMOJIS.VALORANT,
-      description: 'Parties personnalisées, classement et clips'
-    },
-    {
-      roleId: SERVER.ROLE_CINEMA,
-      label: 'Septième Art',
-      emoji: EMOJIS.CINEMA,
-      description: 'Cinéma, Letterboxd et watchparties'
-    },
-    {
-  roleId: SERVER.ROLE_BONS_PLANS,
-  label: 'Bons plans',
-  emoji: EMOJIS.BONS_PLANS,
-  description: 'Parrainages, codes promotionnels et aides publiques'
-},
-{
-  roleId: MUSIC_CONFIG.roleId,
-  label: 'Quatrième Art',
-  emoji: MUSIC_CONFIG.emoji,
-  description: 'Spotify, playlists et sessions Jam'
-},
-    {
-      roleId: SERVER.ROLE_SURVEILLANCE,
-      label: 'Surveillance',
-      emoji: EMOJIS.SURVEILLANCE,
-      description: 'Surveillance des annonces en ligne'
-    },
-  ]
+interests: [
+  {
+    roleId: ROLE_VALORANT,
+    label: 'VALORANT',
+    emoji: EMOJIS.VALORANT,
+    description: 'Parties personnalisées, classement et clips'
+  },
+  {
+    roleId: SERVER.ROLE_CINEMA,
+    label: 'Septième Art',
+    emoji: EMOJIS.CINEMA,
+    description: 'Cinéma, Letterboxd et watchparties'
+  },
+  {
+    roleId: SERVER.ROLE_SURVEILLANCE,
+    label: 'Surveillance',
+    emoji: EMOJIS.SURVEILLANCE,
+    description: 'Surveillance des annonces en ligne'
+  },
+  {
+    roleId: MUSIC_CONFIG.roleId,
+    label: 'Quatrième Art',
+    emoji: MUSIC_CONFIG.emoji,
+    description: 'Spotify, playlists et sessions Jam'
+  },
+  {
+    roleId: SERVER.ROLE_BONS_PLANS,
+    label: 'Bons plans',
+    emoji: EMOJIS.BONS_PLANS,
+    description: 'Parrainages, codes promotionnels et aides publiques'
+  }
+]
 };
 
 const personalizationLocks = new Set();
@@ -1629,47 +1629,47 @@ function buildPersonalizationPanel() {
     .setAccentColor(EMBED_COLOR);
 
   const sections = [
-    {
-      emoji: EMOJIS.VALORANT,
-      title: 'VALORANT',
-      details:
-        'Parties privées · Classement RR · Équilibrage automatique · Bibliothèque de clips',
-      description:
-        'Rejoins la communauté VALORANT, participe à des parties personnalisées en 5v5, affronte des joueurs de tous niveaux et progresse dans le classement mensuel.'
-    },
-    {
-      emoji: EMOJIS.CINEMA,
-      title: 'Septième Art',
-      details:
-        'Cinéroulette · Watchlist · Discussions · Watchparties',
-      description:
-        'Découvre de nouveaux films grâce à la roulette Letterboxd, partage tes découvertes et regarde des films avec les autres membres.'
-    },
-    {
-  emoji: MUSIC_CONFIG.emoji,
-  title: 'Quatrième Art',
-  details:
-    'Spotify · Playlists · Jam',
-  description:
-    'Associe ton profil Spotify, partage tes playlists et écoute de la musique avec les autres membres.'
-},
-{
-  emoji: EMOJIS.BONS_PLANS,
-  title: 'Bons plans',
-  details:
-    'Banques · Investissement · Cashback · Parrainages · Codes promotionnels · Aides et droits',
-  description:
-    'Découvre les offres promotionnelles, les primes de parrainage, les codes de réduction et les aides publiques pour réaliser des économies.'
-},
-    {
-  emoji: EMOJIS.SURVEILLANCE,
-  title: 'Surveillance',
-  details:
-    'Vinted · Leboncoin · eBay · Alertes personnalisées',
-  description:
-    'Crée tes recherches automatisées et reçois les nouvelles annonces correspondant à tes critères dans tes salons privés.'
-}
-  ];
+  {
+    emoji: EMOJIS.VALORANT,
+    title: 'VALORANT',
+    details:
+      'Parties privées · Classement RR · Équilibrage automatique · Bibliothèque de clips',
+    description:
+      'Rejoins la communauté VALORANT, participe à des parties personnalisées en 5v5, affronte des joueurs de tous niveaux et progresse dans le classement mensuel.'
+  },
+  {
+    emoji: EMOJIS.CINEMA,
+    title: 'Septième Art',
+    details:
+      'Cinéroulette · Watchlist · Discussions · Watchparties',
+    description:
+      'Découvre de nouveaux films grâce à la roulette Letterboxd, partage tes découvertes et regarde des films avec les autres membres.'
+  },
+  {
+    emoji: EMOJIS.SURVEILLANCE,
+    title: 'Surveillance',
+    details:
+      'Vinted · Leboncoin · eBay · Alertes personnalisées',
+    description:
+      'Crée tes recherches automatisées et reçois les nouvelles annonces correspondant à tes critères dans tes salons privés.'
+  },
+  {
+    emoji: MUSIC_CONFIG.emoji,
+    title: 'Quatrième Art',
+    details:
+      'Spotify · Playlists · Jam',
+    description:
+      'Associe ton profil Spotify, partage tes playlists et écoute de la musique avec les autres membres.'
+  },
+  {
+    emoji: EMOJIS.BONS_PLANS,
+    title: 'Bons plans',
+    details:
+      'Banques · Investissement · Cashback · Parrainages · Codes promotionnels · Aides et droits',
+    description:
+      'Découvre les offres promotionnelles, les primes de parrainage, les codes de réduction et les aides publiques pour réaliser des économies.'
+  }
+];
 
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
