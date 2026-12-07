@@ -5741,62 +5741,7 @@ async function fetchVintedListings(searchUrl) {
 const $ = cheerio.load(html);
 const listings = new Map();
 
-// DIAGNOSTIC TEMPORAIRE VINTED
 
-const diagnosticGroups = new Map();
-
-$('a[href*="/items/"]').each((_, element) => {
-  const link = $(element);
-
-  const ancestors = link.parents()
-    .toArray()
-    .slice(0, 15)
-    .map(parent => {
-      const node = $(parent);
-
-      return [
-        parent.name,
-        node.attr('id'),
-        node.attr('data-testid'),
-        node.attr('class')
-      ].filter(Boolean).join(':');
-    });
-
-  const signature = ancestors.join(' > ');
-
-  if (!diagnosticGroups.has(signature)) {
-    diagnosticGroups.set(signature, {
-      count: 0,
-      examples: []
-    });
-  }
-
-  const group = diagnosticGroups.get(signature);
-
-  group.count++;
-
-  if (group.examples.length < 3) {
-    group.examples.push(
-      link.attr('title') ||
-      link.attr('aria-label') ||
-      link.attr('href')
-    );
-  }
-});
-
-console.log('[VINTED][DIAG]', JSON.stringify({
-  recherche: new URL(url).searchParams.get('search_text'),
-  urlFinale: response.url,
-  titrePage: $('title').text().trim(),
-  tailleHTML: html.length,
-  groupes: [...diagnosticGroups.entries()]
-    .sort((a, b) => b[1].count - a[1].count)
-    .slice(0, 12)
-    .map(([structure, group]) => ({
-      structure,
-      ...group
-    }))
-}));
 
   $('a[href*="/items/"]').each((_, element) => {
     const link = $(element);
@@ -6338,6 +6283,151 @@ const WATCH_PRICE_QUALITY = {
   }
 };
 
+// ============================================================
+// SURVEILLANCE — PERTINENCE DES ANNONCES
+// ============================================================
+
+const WATCH_RELEVANCE_ALIASES = {
+  shorts: 'short',
+  bermuda: 'short',
+  bermudas: 'short',
+  sweats: 'sweat',
+  sweatshirt: 'sweat',
+  sweatshirts: 'sweat',
+  hoodies: 'hoodie',
+  sneakers: 'basket',
+  baskets: 'basket',
+  trainers: 'basket',
+  trousers: 'pantalon',
+  pantalons: 'pantalon',
+  shirts: 'chemise',
+  chemises: 'chemise',
+  linen: 'lin',
+  men: 'homme',
+  mens: 'homme',
+  women: 'femme',
+  womens: 'femme'
+};
+
+const WATCH_RELEVANCE_STOP_WORDS = new Set([
+  'de', 'du', 'des', 'le', 'la', 'les',
+  'un', 'une', 'en', 'a', 'au', 'aux',
+  'pour', 'avec', 'et', 'the', 'of', 'for'
+]);
+
+const WATCH_RELEVANCE_OPTIONAL_WORDS = new Set([
+  'homme', 'femme', 'adulte', 'mixte', 'unisexe'
+]);
+
+function normalizeWatchRelevanceText(value) {
+  return String(value || '')
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/(\d+)\s*(?:gb|go)\b/g, '$1go')
+    .replace(/(\d+)\s*(?:tb|to)\b/g, '$1to')
+    .replace(/[^a-z0-9]+/g, ' ')
+    .trim();
+}
+
+function getWatchRelevanceTokens(value) {
+  return [...new Set(
+    normalizeWatchRelevanceText(value)
+      .split(/\s+/)
+      .filter(Boolean)
+      .map(word => WATCH_RELEVANCE_ALIASES[word] || word)
+      .filter(word => !WATCH_RELEVANCE_STOP_WORDS.has(word))
+  )];
+}
+
+function getWatchListingRelevance(listing, search) {
+  if (search.platform !== 'vinted') {
+    return { relevant: true, reason: 'other_platform' };
+  }
+
+  const params = new URL(search.searchUrl).searchParams;
+  const keywords = params.get('search_text') || '';
+
+  const queryTokens = getWatchRelevanceTokens(keywords);
+
+  if (!queryTokens.length) {
+    return { relevant: true, reason: 'no_keywords' };
+  }
+
+  const listingTokens = new Set(
+    getWatchRelevanceTokens(
+      `${listing.title} ${listing.brand} ${listing.size}`
+    )
+  );
+
+  const requiredTokens = queryTokens.filter(
+    token => !WATCH_RELEVANCE_OPTIONAL_WORDS.has(token)
+  );
+
+  // Éliminer les contradictions explicites de genre.
+  if (
+    queryTokens.includes('homme') &&
+    listingTokens.has('femme') &&
+    !listingTokens.has('homme') &&
+    !listingTokens.has('mixte') &&
+    !listingTokens.has('unisexe')
+  ) {
+    return { relevant: false, reason: 'gender_mismatch' };
+  }
+
+  if (
+    queryTokens.includes('femme') &&
+    listingTokens.has('homme') &&
+    !listingTokens.has('femme') &&
+    !listingTokens.has('mixte') &&
+    !listingTokens.has('unisexe')
+  ) {
+    return { relevant: false, reason: 'gender_mismatch' };
+  }
+
+  // Vérifier les caractéristiques recherchées.
+  const missing = requiredTokens.filter(
+    token => !listingTokens.has(token)
+  );
+
+  if (missing.length) {
+    return {
+      relevant: false,
+      reason: `missing:${missing.join(',')}`
+    };
+  }
+
+  // Distinguer les variantes explicites d'iPhone.
+  const query = normalizeWatchRelevanceText(keywords);
+  const title = normalizeWatchRelevanceText(listing.title);
+
+  const iphonePattern =
+    /\biphone\s+(\d+)\s*(pro max|pro|mini|plus)?\b/;
+
+  const requestedIphone = query.match(iphonePattern);
+  const listedIphone = title.match(iphonePattern);
+
+  if (requestedIphone && listedIphone) {
+    const requestedVariant = requestedIphone[2] || 'standard';
+    const listedVariant = listedIphone[2] || 'standard';
+
+    if (
+      requestedIphone[1] !== listedIphone[1] ||
+      requestedVariant !== listedVariant
+    ) {
+      return {
+        relevant: false,
+        reason: 'model_variant_mismatch'
+      };
+    }
+  }
+
+  return {
+    relevant: true,
+    reason: 'matched'
+  };
+}
+
 function normalizeWatchPriceText(value) {
   return String(value || '')
     .normalize('NFD')
@@ -6633,7 +6723,7 @@ if (invalidCount > 0) {
 
 
     // Déduplication dans les résultats reçus.
-    const unique = [
+    const uniqueRaw = [
       ...new Map(
         listings.map(item => [
           watchListingKey(search.platform, item),
@@ -6641,6 +6731,43 @@ if (invalidCount > 0) {
         ])
       ).values()
     ];
+
+    // Filtrage de la pertinence des annonces.
+    const rejectedListings = [];
+
+    const unique = uniqueRaw.filter(listing => {
+      const relevance = getWatchListingRelevance(
+        listing,
+        search
+      );
+
+      if (!relevance.relevant) {
+        rejectedListings.push({
+          id: listing.id,
+          title: listing.title,
+          reason: relevance.reason
+        });
+
+        return false;
+      }
+
+      return true;
+    });
+
+    if (search.platform === 'vinted') {
+      console.log('[SURVEILLANCE][PERTINENCE]', JSON.stringify({
+        recherche: new URL(search.searchUrl)
+          .searchParams.get('search_text'),
+        total: uniqueRaw.length,
+        retenues: unique.length,
+        rejetees: rejectedListings.length,
+        exemplesRejetes: rejectedListings.slice(0, 10),
+        exemplesRetenus: unique.slice(0, 5).map(item => ({
+          title: item.title,
+          price: item.price
+        }))
+      }));
+    }
 
 
     const isInitialScan = !search.initialScanDone;
