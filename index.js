@@ -484,18 +484,6 @@ const {
   ROLE_JOUEUR_PP,
   ROLE_VALORANT
 } = SERVER;
-const MUSIC_CONFIG = {
-  categoryId: '1579544636337295362',
-  panelChannelId: '1579544904630141083',
-  jamChannelId: '1579544942668152883',
-  playlistsChannelId: '1579544968614125658',
-  roleId: '1579545077620023558'
-};
-
-const PROMO_CONFIG = {
-  channelId: '1579544167087087688',
-  roleId: '1579545120146063472'
-};
 
 const MUSIC_CONFIG = {
   categoryId: '1579544636337295362',
@@ -545,18 +533,6 @@ const PERSONALIZATION_CONFIG = {
       emoji: EMOJIS.SURVEILLANCE,
       description: 'Surveillance des annonces en ligne'
     },
-    {
-      roleId: MUSIC_CONFIG.roleId,
-      label: 'Musique',
-      emoji: '🎵',
-      description: 'Spotify, playlists et sessions Jam'
-    },
-    {
-      roleId: PROMO_CONFIG.roleId,
-      label: 'Codes promotionnels',
-      emoji: '🏷️',
-      description: 'Recherche de codes promotionnels'
-    }
   ]
 };
 
@@ -1609,22 +1585,6 @@ function buildPersonalizationPanel() {
     'Vinted · Leboncoin · eBay · Alertes personnalisées',
   description:
     'Crée tes recherches automatisées et reçois les nouvelles annonces correspondant à tes critères dans tes salons privés.'
-},
-{
-  emoji: '🎵',
-  title: 'Musique',
-  details:
-    'Spotify · Playlists · Jam',
-  description:
-    'Associe ton profil Spotify, partage tes playlists et écoute de la musique avec les autres membres.'
-},
-{
-  emoji: '🏷️',
-  title: 'Codes promotionnels',
-  details:
-    'Recherche de codes · Réductions · Économies',
-  description:
-    'Recherche les codes promotionnels potentiellement actifs pour le site marchand de ton choix.'
 }
   ];
 
