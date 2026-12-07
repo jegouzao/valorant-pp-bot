@@ -11035,7 +11035,8 @@ function buildInGameContainer({
           new TextDisplayBuilder().setContent(
             `## ${EMOJIS.ORGANIZER} PARTIE EN COURS\n` +
             `-# Partie personnalisée lancée par **${footerText}** sur ${mapName}\n` +
-            `-# <t:${timestamp}:f>`
+            `-# <t:${timestamp}:f>\n` +
+            `-# Placez-vous dans la bonne équipe sur le jeu !`
           )
         )
         .setThumbnailAccessory(
@@ -11106,12 +11107,14 @@ function buildResultContainer({
       )
     : null;
 
-  const formatPlayers = (players, teamEmoji, small = false) =>
-    players.map(player =>
-      `${small ? '-# ' : '### '}` +
+const formatPlayers = (players, teamEmoji, small = false) =>
+  players.map(player => {
+    const line =
       `${teamEmoji} ${player.rankEmoji || ''} <@${player.id}>` +
-      `${player.rrDisplay || ''}`
-    ).join(small ? '\n' : '  \n') || '-# Aucun';
+      `${player.rrDisplay || ''}`;
+
+    return small ? `-# ${line}` : `**${line}**`;
+  }).join('\n') || '-# Aucun';
 
   return new ContainerBuilder()
     .setAccentColor(EMBED_COLOR)
@@ -11122,7 +11125,7 @@ function buildResultContainer({
           new TextDisplayBuilder().setContent(
             `## ${EMOJIS.ORGANIZER} PARTIE TERMINÉE\n` +
             `-# Partie personnalisée validée par **${validatedBy}** sur ${mapName}\n` +
-            `-# <t:${timestamp}:f>` +
+            `-# <t:${timestamp}:f>\n` +
             (duration !== null ? ` · Durée de la partie : ${duration} min` : '')
           )
         )
@@ -16838,7 +16841,7 @@ const sortTeamByRank = (team, teamEmoji) => {
 
   return data.map(p =>
     `${teamEmoji} ${p.rankEmoji || ''} <@${p.id}>` +
-    (p.annotation ? ` — ${p.annotation}` : '')
+    (p.annotation ? ` · *${p.annotation}*` : '')
   ).join('\n') || 'Aucun';
 };
 
