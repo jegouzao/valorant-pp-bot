@@ -480,7 +480,7 @@ const row = new ActionRowBuilder().addComponents(
 
   new ButtonBuilder()
     .setCustomId('cancel_registration')
-    .setLabel('Annuler')
+    .setLabel('Annuler la partie')
     .setStyle(ButtonStyle.Secondary)
 );
 
@@ -15990,7 +15990,7 @@ const row = new ActionRowBuilder().addComponents(
 
   new ButtonBuilder()
     .setCustomId('cancel_registration')
-    .setLabel('Annuler')
+    .setLabel('Annuler la partie')
     .setStyle(ButtonStyle.Secondary)
 );
 
@@ -16914,7 +16914,7 @@ new ButtonBuilder()
 
   new ButtonBuilder()
     .setCustomId('cancel_game')
-    .setLabel('Annuler')
+    .setLabel('Annuler la partie')
     .setStyle(ButtonStyle.Secondary)
 );
 
