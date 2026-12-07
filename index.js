@@ -522,7 +522,7 @@ const MUSIC_CONFIG = {
   jamChannelId: '1579544942668152883',
   playlistsChannelId: '1579544968614125658',
   roleId: '1579545077620023558',
-  emoji: '<:music:1579546466362597497>'
+  emoji: '<:music:1493618464571789554>'
 };
 
 const PROMO_CONFIG = {
@@ -1888,7 +1888,8 @@ async function publishPersonalizationPanel(guild) {
 // ==========================================
 
 function buildMusicPanel() {
-  const container = new ContainerBuilder();
+  const container = new ContainerBuilder()
+  .setAccentColor(EMBED_COLOR);
 
   const addText = content => {
     container.addTextDisplayComponents(
@@ -1904,16 +1905,16 @@ function buildMusicPanel() {
     );
   };
 
-  addText(
-    `# ${MUSIC_CONFIG.emoji} ESPACE MUSICAL\n` +
-    'Associe ton profil Spotify, partage tes playlists ' +
-    'et écoute de la musique avec les autres membres du serveur.'
-  );
+addText(
+  `# ${MUSIC_CONFIG.emoji} Espace musical\n` +
+  '-# Associe ton profil Spotify, partage tes playlists ' +
+  'et écoute de la musique avec les autres membres du serveur.'
+);
 
   addSeparator();
 
   addText(
-    '## Mon profil Spotify\n' +
+'**Ton profil Spotify**\n' +
     '-# Associe ton compte et accède à ton espace musical personnel.'
   );
 
@@ -1934,7 +1935,7 @@ function buildMusicPanel() {
   addSeparator();
 
   addText(
-    '## Spotify Jam\n' +
+    '**Spotify Jam**\n' +
     '-# Partage une session d’écoute collective et invite les autres membres à te rejoindre.'
   );
 
@@ -1950,7 +1951,7 @@ function buildMusicPanel() {
   addSeparator();
 
   addText(
-    '## Playlists\n' +
+    '**Playlists**\n' +
     '-# Partage tes playlists et découvre les goûts musicaux de la communauté.'
   );
 
@@ -2288,13 +2289,18 @@ const emoji = findAvailableEmoji(
     )
 
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId('letterboxd_profile')
-          .setLabel('Mon profil')
-          .setStyle(ButtonStyle.Secondary)
-      )
-    )
+  new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setCustomId('letterboxd_profile_edit')
+      .setLabel('Associer mon profil Letterboxd')
+      .setStyle(ButtonStyle.Success),
+
+    new ButtonBuilder()
+      .setCustomId('letterboxd_profile')
+      .setLabel('Mon profil')
+      .setStyle(ButtonStyle.Secondary)
+  )
+)
 
     .addSeparatorComponents(
       new SeparatorBuilder()
