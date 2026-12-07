@@ -5737,8 +5737,66 @@ async function fetchVintedListings(searchUrl) {
     throw new Error(`Vinted HTTP ${response.status}`);
   }
 
-  const $ = cheerio.load(await response.text());
-  const listings = new Map();
+  const html = await response.text();
+const $ = cheerio.load(html);
+const listings = new Map();
+
+// DIAGNOSTIC TEMPORAIRE VINTED
+
+const diagnosticGroups = new Map();
+
+$('a[href*="/items/"]').each((_, element) => {
+  const link = $(element);
+
+  const ancestors = link.parents()
+    .toArray()
+    .slice(0, 15)
+    .map(parent => {
+      const node = $(parent);
+
+      return [
+        parent.name,
+        node.attr('id'),
+        node.attr('data-testid'),
+        node.attr('class')
+      ].filter(Boolean).join(':');
+    });
+
+  const signature = ancestors.join(' > ');
+
+  if (!diagnosticGroups.has(signature)) {
+    diagnosticGroups.set(signature, {
+      count: 0,
+      examples: []
+    });
+  }
+
+  const group = diagnosticGroups.get(signature);
+
+  group.count++;
+
+  if (group.examples.length < 3) {
+    group.examples.push(
+      link.attr('title') ||
+      link.attr('aria-label') ||
+      link.attr('href')
+    );
+  }
+});
+
+console.log('[VINTED][DIAG]', JSON.stringify({
+  recherche: new URL(url).searchParams.get('search_text'),
+  urlFinale: response.url,
+  titrePage: $('title').text().trim(),
+  tailleHTML: html.length,
+  groupes: [...diagnosticGroups.entries()]
+    .sort((a, b) => b[1].count - a[1].count)
+    .slice(0, 12)
+    .map(([structure, group]) => ({
+      structure,
+      ...group
+    }))
+}));
 
   $('a[href*="/items/"]').each((_, element) => {
     const link = $(element);
