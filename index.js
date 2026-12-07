@@ -11063,7 +11063,7 @@ function buildInGameContainer({
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## ${EMOJIS.ORGANIZER} <a:status_red:1579535958875836496> EN COURS\n` +
+            `## <a:status_red:1579535958875836496> EN COURS\n` +
             `-# Partie personnalisée lancée par **${footerText}** sur ${mapName}\n` +
             `-# <t:${timestamp}:f>\n` +
             `-# Placez-vous dans la bonne équipe sur le jeu !`
