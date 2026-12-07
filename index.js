@@ -175,6 +175,7 @@ function formatAccountAge(createdAt) {
 }
 
 const CLIPFARMING_CHANNEL_ID = SERVER.CLIPFARMING_CHANNEL_ID;
+const VALORANT_LOBBY_CATEGORY_ID = '1462477754208616750';
 const spamMap = new Map();
 const spamStrikeMap = new Map();
 const SPAM_INTERVAL = 5000; // 5 secondes
@@ -840,6 +841,51 @@ function queueMemberJoin(member, handler) {
 }
 
 const autoCreateLocks = new Map();
+
+async function sortValorantVoiceChannels(guild) {
+  await guild.channels.fetch();
+
+  const games = [...gamesData.games].sort((a, b) => {
+    const first = BigInt(a.id);
+    const second = BigInt(b.id);
+
+    return first < second ? -1 : first > second ? 1 : 0;
+  });
+
+  const orderedChannels = [];
+
+  for (const game of games) {
+    for (const id of [
+      game.waitingVC,
+      game.attVC,
+      game.defVC
+    ]) {
+      if (!id) continue;
+
+      const channel = guild.channels.cache.get(id);
+
+      if (
+        channel &&
+        channel.parentId === VALORANT_LOBBY_CATEGORY_ID
+      ) {
+        orderedChannels.push(channel);
+      }
+    }
+  }
+
+  const positions = orderedChannels
+    .map(channel => channel.rawPosition)
+    .sort((a, b) => a - b);
+
+  if (orderedChannels.length < 2) return;
+
+  await guild.channels.setPositions(
+    orderedChannels.map((channel, index) => ({
+      channel: channel.id,
+      position: positions[index]
+    }))
+  );
+}
 const ppCreationLocks = new Set();
 const gameLocks = {};
 const spectatorOriginalNicknames = new Map();
@@ -15488,31 +15534,17 @@ const verifiedRole = interaction.guild.roles.cache.get(
     return simpleEditReply(interaction, '⏳ Une création de partie est déjà en cours.');
   }
   ppCreationLocks.add(creationKey);
-  let createdCategory = null;
+  let createdWaitingVC = null;
   let createdMessage = null;
   let gamePersisted = false;
   try {
-  const category = await interaction.guild.channels.create({
-        name: 'ᴘᴀʀᴛɪᴇ ᴇɴ ᴄᴏᴜʀꜱ',
-        type: 4,
-        permissionOverwrites: [
-          { id: interaction.guild.id, deny: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.Connect] },
-          { id: verifiedRole.id, allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.Connect] },
-          ...(MOD_ROLE_ID ? [{
-            id: MOD_ROLE_ID,
-            allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.Connect, PermissionsBitField.Flags.MoveMembers]
-          }] : [])
-        ]
-      });
+const category = await interaction.guild.channels.fetch(
+  VALORANT_LOBBY_CATEGORY_ID
+);
 
-      createdCategory = category;
-
-      const communityCategory = interaction.guild.channels.cache.get(COMMUNITY_CATEGORY_ID)
-        || await interaction.guild.channels.fetch(COMMUNITY_CATEGORY_ID).catch(() => null);
-
-      if (communityCategory) {
-        await category.setPosition(communityCategory.position + 1).catch(console.error);
-      }
+if (!category || category.type !== ChannelType.GuildCategory) {
+  throw new Error('Catégorie LOBBY VALORANT introuvable.');
+}
 
       const waitingVC = await interaction.guild.channels.create({
         name: `┃préparation`,
@@ -15528,6 +15560,8 @@ const verifiedRole = interaction.guild.roles.cache.get(
           }] : [])
         ]
       });
+
+      createdWaitingVC = waitingVC;
 
       if (!Array.isArray(maps) || maps.length === 0) {
   return simpleEditReply(
@@ -15611,6 +15645,8 @@ await saveGame(newGame);
 await setConfigValue(`ppTest_${newGame.id}`, TEST_MODE);
 gamePersisted = true;
 gamesData.games.push(newGame);
+await sortValorantVoiceChannels(interaction.guild)
+  .catch(console.error);
 
 // Un membre peut déjà être dans le salon : ne charger que ses occupants.
 newGame.players = [...waitingVC.members.values()]
@@ -15633,11 +15669,9 @@ return;
     if (!gamePersisted) {
       // Ne laisser ni annonce orpheline ni catégorie vide après un échec.
       if (createdMessage) await createdMessage.delete().catch(() => {});
-      if (createdCategory) {
-        const children = interaction.guild.channels.cache.filter(ch => ch.parentId === createdCategory.id);
-        for (const child of children.values()) await child.delete().catch(() => {});
-        await createdCategory.delete().catch(() => {});
-      }
+ if (createdWaitingVC) {
+  await createdWaitingVC.delete().catch(() => {});
+}
     }
     if (interaction.deferred && !interaction.replied) {
       await simpleEditReply(interaction, '❌ Création impossible. Vérifie les logs du bot.').catch(() => {});
@@ -15962,7 +15996,14 @@ const pool = maps.filter(m => m.name !== currentName);
             }));
           }
 
-          const toDelete = [game.attVC, game.defVC, game.waitingVC, game.categoryId].filter(Boolean);
+          const toDelete = [
+  game.attVC,
+  game.defVC,
+  game.waitingVC,
+  game.categoryId !== VALORANT_LOBBY_CATEGORY_ID
+    ? game.categoryId
+    : null
+].filter(Boolean);
 
           await Promise.all(toDelete.map(async (id) => {
             const ch = interaction.guild.channels.cache.get(id);
@@ -16218,7 +16259,13 @@ const RANK_VALUES_BY_ID = {
           console.log(`Équilibrage — Attaquants: ${attSum} | Défenseurs: ${defSum} | Diff: ${Math.abs(attSum - defSum)}`);
 
           const everyoneRole = interaction.guild.roles.everyone;
-          const category = interaction.guild.channels.cache.get(game.categoryId);
+          const category = await interaction.guild.channels.fetch(
+  VALORANT_LOBBY_CATEGORY_ID
+);
+
+if (!category || category.type !== ChannelType.GuildCategory) {
+  throw new Error('Catégorie LOBBY VALORANT introuvable.');
+}
 
           for (const id of [game.attVC, game.defVC]) {
             const ch = interaction.guild.channels.cache.get(id);
@@ -16228,7 +16275,7 @@ const RANK_VALUES_BY_ID = {
           const attVC = await interaction.guild.channels.create({
             name: '┃attaquants',
             type: 2,
-            parent: category?.id,
+            parent: category.id,
             userLimit: 5,
             permissionOverwrites: [
               { id: everyoneRole.id, deny: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.Connect] },
@@ -16243,7 +16290,7 @@ const RANK_VALUES_BY_ID = {
           const defVC = await interaction.guild.channels.create({
             name: '┃défenseurs',
             type: 2,
-            parent: category?.id,
+            parent: category.id,
             userLimit: 5,
             permissionOverwrites: [
               { id: everyoneRole.id, deny: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.Connect] },
@@ -16259,6 +16306,9 @@ const RANK_VALUES_BY_ID = {
           game.defVC = defVC.id;
 
           await saveGame(game);
+
+          await sortValorantVoiceChannels(interaction.guild)
+  .catch(console.error);
 
           const movePromises = [];
 
@@ -16641,7 +16691,10 @@ if (interaction.customId === 'cancel_game') {
     await ch.delete().catch(console.error);
   }
 
-  if (game.categoryId) {
+  if (
+  game.categoryId &&
+  game.categoryId !== VALORANT_LOBBY_CATEGORY_ID
+) {
     const category = interaction.guild.channels.cache.get(game.categoryId);
 
     if (
@@ -16740,7 +16793,10 @@ for (const id of [game.attVC, game.defVC, game.waitingVC]) {
   );
 }
 
-if (game.categoryId) {
+if (
+  game.categoryId &&
+  game.categoryId !== VALORANT_LOBBY_CATEGORY_ID
+) {
   const category = interaction.guild.channels.cache.get(game.categoryId);
 
   if (category) {
