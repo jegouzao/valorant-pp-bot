@@ -11055,11 +11055,11 @@ function buildInGameContainer({
       )
     )
 
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `-# ${PP_TEAM_EMOJIS.INVISIBLE} ${PP_TEAM_EMOJIS.INVISIBLE} ${PP_TEAM_EMOJIS.INVISIBLE} ${PP_TEAM_EMOJIS.VS}`
-      )
-    )
+.addSeparatorComponents(
+  new SeparatorBuilder()
+    .setDivider(true)
+    .setSpacing(SeparatorSpacingSize.Small)
+)
 
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
@@ -11111,7 +11111,7 @@ function buildResultContainer({
       `${small ? '-# ' : '### '}` +
       `${teamEmoji} ${player.rankEmoji || ''} <@${player.id}>` +
       `${player.rrDisplay || ''}`
-    ).join('\n') || '-# Aucun';
+    ).join(small ? '\n' : '  \n') || '-# Aucun';
 
   return new ContainerBuilder()
     .setAccentColor(EMBED_COLOR)
