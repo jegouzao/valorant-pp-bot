@@ -6324,9 +6324,21 @@ function normalizeWatchRelevanceText(value) {
     .normalize('NFD')
     .replace(/[\u0300-\u036f]/g, '')
     .toLowerCase()
+
+    // Normalisation des unités de stockage
     .replace(/(\d+)\s*(?:gb|go)\b/g, '$1go')
     .replace(/(\d+)\s*(?:tb|to)\b/g, '$1to')
+
+    // Normalisation des caractères
     .replace(/[^a-z0-9]+/g, ' ')
+
+    // Normalisation des appellations commerciales
+    .replace(/\bi\s+phone\b/g, 'iphone')
+    .replace(/\baf\s*1\b/g, 'air force 1')
+    .replace(/\bair\s+force\s+one\b/g, 'air force 1')
+    .replace(/\bnike\s+air\s+force\b(?!\s+\d)/g, 'nike air force 1')
+
+    .replace(/\s+/g, ' ')
     .trim();
 }
 
@@ -6758,13 +6770,28 @@ if (invalidCount > 0) {
       console.log('[SURVEILLANCE][PERTINENCE]', JSON.stringify({
         recherche: new URL(search.searchUrl)
           .searchParams.get('search_text'),
+
+        filtresMarques: new URL(search.searchUrl)
+          .searchParams.getAll('brand_ids[]'),
+
+        motsClesNormalises: getWatchRelevanceTokens(
+          new URL(search.searchUrl)
+            .searchParams.get('search_text') || ''
+        ),
+
         total: uniqueRaw.length,
         retenues: unique.length,
         rejetees: rejectedListings.length,
+
         exemplesRejetes: rejectedListings.slice(0, 10),
+
         exemplesRetenus: unique.slice(0, 5).map(item => ({
           title: item.title,
-          price: item.price
+          brand: item.brand,
+          size: item.size,
+          condition: item.condition,
+          price: item.price,
+          priceComparable: item.priceComparable
         }))
       }));
     }
