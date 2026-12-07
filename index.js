@@ -2120,6 +2120,116 @@ function buildPromoSearchModal() {
     );
 }
 
+// ==========================================
+// PROMOCODE TRACKER — DIAGNOSTIC DES SOURCES
+// ==========================================
+
+async function testPromoSources() {
+  const sources = [
+    {
+      name: 'Dealabs',
+      url: 'https://www.dealabs.com/groupe/asos'
+    },
+    {
+      name: 'Ma Reduc',
+      url: 'https://www.ma-reduc.com/'
+    },
+    {
+      name: 'Radins',
+      url: 'https://www.radins.com/'
+    },
+    {
+      name: 'iGraal',
+      url: 'https://fr.igraal.com/'
+    },
+    {
+      name: 'Poulpeo',
+      url: 'https://www.poulpeo.com/'
+    },
+    {
+      name: 'ASOS officiel',
+      url: 'https://www.asos.com/fr/'
+    },
+    {
+      name: 'Wanteeed',
+      url: 'https://www.wanteeed.com/'
+    },
+    {
+      name: 'Widilo',
+      url: 'https://www.widilo.fr/'
+    },
+    {
+      name: 'eBuyClub',
+      url: 'https://www.ebuyclub.com/'
+    }
+  ];
+
+  console.log('[PROMO] Début du diagnostic');
+
+  await Promise.all(sources.map(async source => {
+    const startedAt = Date.now();
+
+    try {
+      const response = await fetch(source.url, {
+        headers: {
+          'User-Agent': 'Boombot/1.0',
+          'Accept': 'text/html,application/xhtml+xml',
+          'Accept-Language': 'fr-FR,fr;q=0.9'
+        },
+        redirect: 'follow',
+        signal: AbortSignal.timeout(10000)
+      });
+
+      const html = await response.text();
+      const $ = cheerio.load(html);
+
+      const title = $('title').text().trim();
+
+      $('script, style, noscript').remove();
+
+      const pageText = $('body').text()
+        .replace(/\s+/g, ' ')
+        .trim();
+
+      const blocked =
+        /just a moment|access denied|attention required|verify you are human|captcha/i
+          .test(title + ' ' + pageText.slice(0, 1000));
+
+      const promoMentions = (
+        pageText.match(
+          /code promo|code de réduction|code promotionnel/gi
+        ) || []
+      ).length;
+
+      const status = !response.ok
+        ? 'HTTP_ERROR'
+        : blocked
+          ? 'BLOCKED'
+          : 'ACCESSIBLE';
+
+      console.log(
+        `[PROMO] ${source.name}` +
+        ` | ${status}` +
+        ` | HTTP ${response.status}` +
+        ` | ${Date.now() - startedAt} ms` +
+        ` | HTML : ${html.length}` +
+        ` | Texte : ${pageText.length}` +
+        ` | Mentions promo : ${promoMentions}` +
+        ` | Titre : ${title.slice(0, 100)}`
+      );
+
+    } catch (error) {
+      console.log(
+        `[PROMO] ${source.name}` +
+        ` | ERROR` +
+        ` | ${error.message}`
+      );
+    }
+  }));
+
+  console.log('[PROMO] Fin du diagnostic');
+}
+
 const REFERRAL_OFFERS = {};
 
 
@@ -10015,6 +10125,13 @@ try {
     error.message
   );
 }
+
+testPromoSources().catch(error => {
+  console.error(
+    '[PROMO] Erreur diagnostic :',
+    error.message
+  );
+});
 
 try {
   await publishWatchPublicPanel(guild);
