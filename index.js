@@ -2248,6 +2248,17 @@ function getPromoRelevance(title, context = '') {
   const details = normalize(context);
 
   const excludedPatterns = [
+        /(?:un |une )?choix d[' ]articles/,
+    /(?:un |une )?choix de produits/,
+    /(?:certains|certaines) (?:articles|produits|marques)/,
+    /articles? de la selection/,
+    /produits? de la selection/,
+    /selection d[' ]articles/,
+    /selection de produits/,
+    /une partie du catalogue/,
+    /articles? participants?/,
+    /produits? participants?/,
+    /sur une categorie/,
     /(?:sur|pour|dans) (?:une |la |notre )?selection/,
     /articles? selectionnes?/,
     /produits? selectionnes?/,
@@ -2289,7 +2300,11 @@ function getPromoRelevance(title, context = '') {
 
   if (!hasDiscount && !freeShipping) return null;
 
-  if (freeShipping) return 50;
+  if (freeShipping && !hasDiscount) return 50;
+
+  if (/\bapplication\b|\bappli\b/.test(text)) {
+  return 65;
+}
 
   if (/etudiant|anniversaire|fidelite|membres?/.test(text)) {
     return 60;
@@ -2307,8 +2322,8 @@ function getPromoRelevance(title, context = '') {
     return 100;
   }
 
-  // Offre potentiellement généraliste, mais portée non confirmée.
-  return 40;
+ // Portée de la réduction non confirmée.
+return null;
 }
 
 function createPromoOffer({
@@ -2318,7 +2333,11 @@ function createPromoOffer({
   url,
   code = null
 }) {
-  title = cleanPromoText(title);
+  title = cleanPromoText(title)
+  .replace(/^meilleure offre\s*/i, '')
+  .replace(/expire le\s*:?\s*\d{2}\/\d{2}\/\d{4}\s*/gi, '')
+  .replace(/\s+/g, ' ')
+  .trim();
   context = cleanPromoText(context);
 
   if (title.length < 10) return null;
@@ -2540,6 +2559,69 @@ async function searchPromoWidilo(merchant) {
 // RECHERCHE MULTISOURCE
 // ==========================================
 
+
+function getPromoDiscount(offer) {
+  const match = offer.title.match(
+    /(\d+(?:[.,]\d+)?)\s*(%|€|euros?)/i
+  );
+
+  if (!match) {
+    return { amount: 0, unit: '' };
+  }
+
+  return {
+    amount: Number(match[1].replace(',', '.')),
+    unit: match[2] === '%' ? '%' : 'EUR'
+  };
+}
+
+function getPromoDedupKey(offer) {
+  if (offer.code) {
+    return `code:${offer.code.toUpperCase()}`;
+  }
+
+  const text = offer.title
+    .toLowerCase()
+    .normalize('NFD')
+    .replace(/[\u0300-\u036f]/g, '');
+
+  const discount = getPromoDiscount(offer);
+
+  // Regrouper les offres anniversaire similaires.
+  if (/anniversaire/.test(text) && discount.amount) {
+    return [
+      'anniversaire',
+      discount.amount,
+      discount.unit,
+      offer.source,
+      offer.url
+    ].join(':');
+  }
+
+  return text.replace(/[^a-z0-9]/g, '');
+}
+
+function comparePromoOffers(a, b) {
+  const relevance = b.relevance - a.relevance;
+
+  if (relevance) return relevance;
+
+  const codePriority =
+    Number(Boolean(b.code)) -
+    Number(Boolean(a.code));
+
+  if (codePriority) return codePriority;
+
+  const first = getPromoDiscount(a);
+  const second = getPromoDiscount(b);
+
+  if (first.unit === second.unit) {
+    return second.amount - first.amount;
+  }
+
+  return 0;
+}
+
 async function searchPromoOffers(merchant) {
   const now = Date.now();
 
@@ -2605,28 +2687,18 @@ async function searchPromoOffers(merchant) {
 
     const seen = new Set();
 
-    const offers = results
-      .flatMap(result => result.offers)
-      .filter(offer => {
-        const key = offer.code
-          ? `${offer.code.toUpperCase()}`
-          : offer.title
-              .toLowerCase()
-              .normalize('NFD')
-              .replace(/[\u0300-\u036f]/g, '')
-              .replace(/[^a-z0-9]/g, '');
+const offers = results
+  .flatMap(result => result.offers)
+  .sort(comparePromoOffers)
+  .filter(offer => {
+    const key = getPromoDedupKey(offer);
 
-        if (seen.has(key)) return false;
+    if (seen.has(key)) return false;
 
-        seen.add(key);
-        return true;
-      })
-.sort((a, b) =>
-  (b.relevance - a.relevance) ||
-  (Number(Boolean(b.code)) -
-   Number(Boolean(a.code)))
-)
-      .slice(0, PROMO_CONFIG.maxResults);
+    seen.add(key);
+    return true;
+  })
+  .slice(0, PROMO_CONFIG.maxResults);
 
     const data = {
       merchant,
