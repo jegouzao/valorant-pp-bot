@@ -13798,7 +13798,7 @@ let publicationLocked = false;
       publicationKey = `${interaction.guildId}:${tmdbId}`;
 
 if (letterboxdPublicationLocks.has(publicationKey)) {
-  return interaction.followUp({
+  return interaction.editReply({
     content: 'Ce film est déjà en cours de publication. Réessaie dans quelques instants.',
     flags: MessageFlags.Ephemeral
   });
@@ -14142,19 +14142,20 @@ if (
   interaction.isModalSubmit() &&
   interaction.customId === 'letterboxd_profile_modal'
 ) {
-  await interaction.deferUpdate();
+  await interaction.deferReply({
+    flags: MessageFlags.Ephemeral
+  });
 
   const username = interaction.fields
     .getTextInputValue('letterboxd_username')
     .trim()
     .toLowerCase();
 
-  if (!/^[a-z0-9_]{1,30}$/.test(username)) {
-    return interaction.followUp({
-      content: 'Ce pseudo Letterboxd est invalide.',
-      flags: MessageFlags.Ephemeral
-    });
-  }
+if (!/^[a-z0-9_]{1,30}$/.test(username)) {
+  return interaction.editReply({
+    content: 'Ce pseudo Letterboxd est invalide.'
+  });
+}
 
   try {
     await fetchLetterboxdPage(
@@ -14179,11 +14180,11 @@ if (
       interaction.guild,
       interaction.user.id
     );
-
-    return interaction.editReply({
-      components: [container],
-      allowedMentions: { parse: [] }
-    });
+return interaction.editReply({
+  components: [container],
+  flags: MessageFlags.IsComponentsV2,
+  allowedMentions: { parse: [] }
+});
 
   } catch (error) {
     console.error(
@@ -14191,11 +14192,10 @@ if (
       error
     );
 
-    return interaction.followUp({
-      content:
-        'Impossible de vérifier ce profil Letterboxd. Vérifie ton pseudo ou réessaie plus tard.',
-      flags: MessageFlags.Ephemeral
-    });
+return interaction.editReply({
+  content:
+    'Impossible de vérifier ce profil Letterboxd. Vérifie ton pseudo ou réessaie plus tard.'
+});
   }
 }
 
