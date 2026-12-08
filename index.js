@@ -6495,8 +6495,50 @@ function getWatchComparableKey(listing) {
     ].join(':');
   }
 
-  // Autres produits : comparaison prudente des titres.
+  // Chaussures : identification du modèle et de la variante.
+  const shoeTitle = normalizeWatchPriceText(listing.title);
+
+  if (
+    brand === 'nike' &&
+    /\b(air force 1|air force one|af\s*1)\b/.test(shoeTitle)
+  ) {
+    const variant = shoeTitle.match(
+      /\b(shadow|nocta|pixel|react|utility|platform|sage|mid|high|low)\b/
+    )?.[1] || 'standard';
+
+    const color = shoeTitle.match(
+      /\b(blanc|blanche|blanches|blancs|white|noir|noire|noires|noirs|black)\b/
+    )?.[1];
+
+    const colorGroup = color
+      ? /^(blanc|white)/.test(color)
+        ? 'white'
+        : 'black'
+      : 'unknown';
+
+    const audience = shoeTitle.match(
+      /\b(enfant|junior|kids|gs|femme|homme)\b/
+    )?.[1] || 'unknown';
+
+    return [
+      brand,
+      'air-force-1',
+      variant,
+      colorGroup,
+      audience
+    ].join(':');
+  }
+
+  // Autres produits : comparaison des caractéristiques du titre.
   const tokens = getWatchRelevanceTokens(title)
+    .filter(token => ![
+      'taille',
+      'size',
+      'pointure',
+      'article',
+      'vend',
+      'vends'
+    ].includes(token))
     .sort();
 
   if (!brand || tokens.length < 2) return null;
@@ -6542,8 +6584,36 @@ if (!brand || !condition || !comparableKey) return null;
     if (normalizeWatchPriceText(item.brand) !== brand)
       return false;
 
-    if (normalizeWatchPriceText(item.size) !== size)
+        const itemSize = normalizeWatchPriceText(item.size);
+
+    const isShoe =
+      comparableKey.startsWith('nike:air-force-1:');
+
+    if (isShoe) {
+      const firstSize = Number(
+        String(listing.size || '').trim().replace(',', '.')
+      );
+
+      const secondSize = Number(
+        String(item.size || '').trim().replace(',', '.')
+      );
+
+      if (
+        firstSize >= 35 &&
+        firstSize <= 50 &&
+        secondSize >= 35 &&
+        secondSize <= 50
+      ) {
+        if (Math.abs(firstSize - secondSize) > 1)
+          return false;
+      } else {
+        if (!size || itemSize !== size)
+          return false;
+      }
+
+    } else if (itemSize !== size) {
       return false;
+    }
 
     if (normalizeWatchPriceText(item.condition) !== condition)
       return false;
