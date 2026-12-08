@@ -6972,7 +6972,7 @@ if (search.platform === 'vinted') {
     getWatchPriceQuality(listing, unique, search)
   );
 
-  console.log('[SURVEILLANCE][PRIX_BILAN]', {
+  console.log('[SURVEILLANCE][PRIX_BILAN]', JSON.stringify({
     recherche: new URL(search.searchUrl)
       .searchParams.get('search_text'),
     total: unique.length,
@@ -6981,7 +6981,7 @@ if (search.platform === 'vinted') {
     ).length,
     annoncesEvaluees: evaluated.length,
     annoncesNonEvaluees: unique.length - evaluated.length
-  });
+ }));
 }
 
 for (const listing of selected) {
