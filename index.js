@@ -6457,6 +6457,145 @@ function getWatchPriceMedian(values) {
     : (sorted[middle - 1] + sorted[middle]) / 2;
 }
 
+const WATCH_CLOTHING_CATEGORIES = {
+  short: /\b(shorts?|bermudas?)\b/,
+  pantalon: /\b(pantalons?|trousers?|chinos?)\b/,
+  jean: /\b(jeans?|denim)\b/,
+  chemise: /\b(chemises?|shirts?)\b/,
+  tshirt: /\b(t shirt|tshirt|tee shirt|tee)\b/,
+  polo: /\bpolos?\b/,
+  sweat: /\b(sweats?|sweatshirts?)\b/,
+  hoodie: /\bhoodies?\b/,
+  pull: /\b(pulls?|sweaters?|jumper)\b/,
+  veste: /\b(vestes?|jackets?)\b/,
+  manteau: /\b(manteaux?|manteau|coats?)\b/,
+  trench: /\btrench\b/,
+  robe: /\b(robes?|dresses?)\b/,
+  jupe: /\b(jupes?|skirts?)\b/,
+  cardigan: /\bcardigans?\b/
+};
+
+const WATCH_CLOTHING_MATERIALS = {
+  lin: /\b(lin|linen|lino)\b/,
+  coton: /\b(coton|cotton|cotone)\b/,
+  laine: /\b(laine|wool|lana)\b/,
+  cachemire: /\b(cachemire|cashmere)\b/,
+  soie: /\b(soie|silk|seta)\b/,
+  cuir: /\b(cuir|leather|pelle)\b/,
+  polyester: /\bpolyester\b/,
+  viscose: /\b(viscose|viscosa)\b/,
+  denim: /\bdenim\b/
+};
+
+const WATCH_CLOTHING_SIZES = [
+  'xxs', 'xs', 's', 'm', 'l', 'xl', 'xxl', 'xxxl'
+];
+
+const watchClothingProfileCache = new WeakMap();
+
+function getWatchClothingProfile(listing) {
+  if (watchClothingProfileCache.has(listing)) {
+    return watchClothingProfileCache.get(listing);
+  }
+
+  const title = normalizeWatchPriceText(listing.title);
+  const brand = normalizeWatchPriceText(listing.brand);
+
+  const categoryTitle = title.replace(
+    /\b(t shirt|tshirt|tee shirt|tee)\b/g,
+    'tshirt'
+  );
+
+  const categories = Object.entries(
+    WATCH_CLOTHING_CATEGORIES
+  ).filter(([, regex]) =>
+    regex.test(categoryTitle)
+  ).map(([key]) => key);
+
+  const materials = Object.entries(
+    WATCH_CLOTHING_MATERIALS
+  ).filter(([, regex]) =>
+    regex.test(title)
+  ).map(([key]) => key).sort();
+
+  const gender = /\b(femme|women|woman|donna)\b/.test(title)
+    ? 'female'
+    : /\b(homme|men|man|uomo)\b/.test(title)
+      ? 'male'
+      : 'unknown';
+
+  const profile =
+    brand &&
+    categories.length === 1 &&
+    !/\b(lot|bundle|replica|replique|custom|casse|broken)\b/.test(title)
+      ? {
+          brand,
+          category: categories[0],
+          materials,
+          gender,
+          size: normalizeWatchPriceText(listing.size),
+          condition: normalizeWatchPriceText(listing.condition),
+          tokens: getWatchRelevanceTokens(title)
+        }
+      : null;
+
+  watchClothingProfileCache.set(listing, profile);
+
+  return profile;
+}
+
+function getWatchClothingSimilarity(first, second) {
+  if (!first || !second) return 0;
+
+  if (first.brand !== second.brand) return 0;
+  if (first.category !== second.category) return 0;
+  if (!first.condition || first.condition !== second.condition) {
+    return 0;
+  }
+
+  if (
+    first.gender !== 'unknown' &&
+    second.gender !== 'unknown' &&
+    first.gender !== second.gender
+  ) return 0;
+
+  if (
+    first.materials.join(':') !==
+    second.materials.join(':')
+  ) return 0;
+
+  if (!first.size || !second.size) return 0;
+
+  if (first.size !== second.size) {
+    const a = WATCH_CLOTHING_SIZES.indexOf(first.size);
+    const b = WATCH_CLOTHING_SIZES.indexOf(second.size);
+
+    if (a < 0 || b < 0 || Math.abs(a - b) > 1) {
+      return 0;
+    }
+  }
+
+  const common = first.tokens.filter(
+    token => second.tokens.includes(token)
+  ).length;
+
+  const union = new Set([
+    ...first.tokens,
+    ...second.tokens
+  ]).size;
+
+  const lexicalSimilarity = union ? common / union : 0;
+
+  // Sans matière identifiable, exiger des titres
+  // suffisamment similaires.
+  if (
+    !first.materials.length &&
+    lexicalSimilarity < 0.6
+  ) return 0;
+
+  return 0.7 + lexicalSimilarity * 0.3;
+}
+
 function getWatchComparableKey(listing) {
   const title = normalizeWatchRelevanceText(listing.title);
   const brand = normalizeWatchPriceText(listing.brand);
@@ -6568,9 +6707,14 @@ function getWatchPriceQuality(listing, listings, search) {
   const brand = normalizeWatchPriceText(listing.brand);
   const size = normalizeWatchPriceText(listing.size);
   const condition = normalizeWatchPriceText(listing.condition);
- const comparableKey = getWatchComparableKey(listing);
+const comparableKey = getWatchComparableKey(listing);
+const clothingProfile = getWatchClothingProfile(listing);
 
-if (!brand || !condition || !comparableKey) return null;
+if (
+  !brand ||
+  !condition ||
+  (!comparableKey && !clothingProfile)
+) return null;
 
   const comparables = listings.filter(item => {
     if (item.id === listing.id) return false;
@@ -6583,6 +6727,17 @@ if (!brand || !condition || !comparableKey) return null;
 
     if (normalizeWatchPriceText(item.brand) !== brand)
       return false;
+
+    if (clothingProfile) {
+  const itemProfile = getWatchClothingProfile(item);
+
+  return getWatchClothingSimilarity(
+    clothingProfile,
+    itemProfile
+  ) >= 0.8;
+}
+
+if (!comparableKey) return false;
 
         const itemSize = normalizeWatchPriceText(item.size);
 
