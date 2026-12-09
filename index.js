@@ -13017,13 +13017,13 @@ else if (absenceDays >= 30 && games === 0) {
     }
 
     else if (member.roles.cache.has(OG_ROLE_ID)) {
-      annotation = 'Membre OG';
+      annotation = 'Membre historique';
     }
 
     else if (
       member.roles.cache.has(ORGANIZER_ROLE_ID)
     ) {
-      annotation = 'Organisateur';
+      annotation = 'Directeur des rencontres';
     }
 
     // ── ANCIENNETÉ ──
@@ -13044,6 +13044,12 @@ else if (absenceDays >= 30 && games === 0) {
         annotation = 'Membre depuis plus d’un an';
       }
     }
+
+    // ── ANNOTATION PAR DÉFAUT ──
+
+if (!annotation) {
+  annotation = `${games + 1}ᵉ partie du mois`;
+}
 
     annotations.set(id, annotation);
   }
@@ -13153,7 +13159,7 @@ const formatPlayers = (players, teamEmoji, small = false) =>
       `${player.rankEmoji || ''} <@${player.id}>` +
       `${player.rrDisplay || ''}`;
 
-    return small ? `-# ${line}` : `**${line}**`;
+    return small ? `-# ${line}` : `### ${line}`;
   }).join('\n') || '-# Aucun';
 
   return new ContainerBuilder()
