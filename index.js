@@ -9979,16 +9979,6 @@ async function getReferralEditableOffer(slug) {
 
 
 function addReferralEditButton(container, offer) {
-
-  container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`refedit_open_${offer.slug}`)
-        .setLabel('Mettre à jour la fiche')
-        .setStyle(ButtonStyle.Secondary)
-    )
-  );
-
   return container;
 }
 
@@ -10096,16 +10086,6 @@ function buildReferralEditModal(offer, group) {
 
 
 function addReferralEditButton(container, offer) {
-
-  container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId(`refedit_open_${offer.slug}`)
-        .setLabel('Mettre à jour la fiche')
-        .setStyle(ButtonStyle.Secondary)
-    )
-  );
-
   return container;
 }
 
@@ -10352,7 +10332,7 @@ if (footerLines.length) {
 
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      footerLines.join('\n\n')
+      footerLines.join('\n')
     )
   );
 }
@@ -10975,6 +10955,12 @@ return container;
 
 // ===== Slash Commands =====
 const commands = [
+
+  {
+  name: 'Modifier la fiche',
+  type: 3,
+  default_member_permissions: '0'
+},
 
   
 
@@ -13258,6 +13244,62 @@ function buildPPCreateModal() {
 // ===== Interaction Handler =====
 client.on('interactionCreate', async (interaction) => {
   try {
+
+    // ==========================================
+// MODIFICATION CONTEXTUELLE DES FICHES
+// ==========================================
+
+if (
+  interaction.isMessageContextMenuCommand() &&
+  interaction.commandName === 'Modifier la fiche'
+) {
+  if (
+    interaction.user.id !== BOT_OWNER_ID ||
+    interaction.guildId !== process.env.GUILD_ID
+  ) {
+    return interaction.reply({
+      content: 'Cette fonctionnalité est réservée au propriétaire du bot.',
+      flags: MessageFlags.Ephemeral
+    });
+  }
+
+  await interaction.deferReply({
+    flags: MessageFlags.Ephemeral
+  });
+
+  const message = interaction.targetMessage;
+
+  const messageIds = await getConfigValue(
+    'referralPanelMessages', {}
+  );
+
+  const baseOffer = REFERRAL_OFFERS[interaction.channel.name];
+
+  if (
+    message.author.id !== client.user.id ||
+    messageIds[interaction.channelId] !== message.id ||
+    !baseOffer
+  ) {
+    return interaction.editReply({
+      content: 'Ce message ne correspond pas à une fiche modifiable.'
+    });
+  }
+
+  const offer = await getReferralEditableOffer(
+    baseOffer.slug
+  );
+
+  if (!offer) {
+    return interaction.editReply({
+      content: 'Fiche introuvable.'
+    });
+  }
+
+  return interaction.editReply({
+    components: [buildReferralEditor(offer)],
+    flags: MessageFlags.IsComponentsV2
+  });
+}
 
     // ==========================================
 // PROMOCODE TRACKER — INTERACTIONS
