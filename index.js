@@ -3702,7 +3702,7 @@ async function syncLetterboxdWatchlistTracking(
 
 async function generateLetterboxdProgressBar(seen, total) {
   const width = 1000;
-  const height = 14;
+  const height = 20;
   const radius = height / 2;
 
   const ratio = total > 0
@@ -3854,7 +3854,7 @@ const addProgress = async (
     : 0;
 
   addText(
-    `**${label}** — ${seen}/${total} films · ` +
+    `-# **${label}** — ${seen}/${total} films · ` +
     `**${percentage.toLocaleString('fr-FR', {
       maximumFractionDigits: 1
     })} %**`
