@@ -553,7 +553,7 @@ interests: [
   {
     roleId: SERVER.ROLE_SURVEILLANCE,
     label: 'Surveillance',
-    emoji: '<:surveillance:1579620102511530107>',
+    emoji: '<:surveillance:1579964817400397914>',
     description: 'Surveillance des annonces en ligne'
   },
   {
@@ -1649,7 +1649,7 @@ function buildPersonalizationPanel() {
       'Découvre de nouveaux films grâce à la roulette Letterboxd, partage tes découvertes et regarde des films avec les autres membres.'
   },
   {
-    emoji: '<:surveillance:1579620102511530107>',
+    emoji: '<:surveillance:1579964817400397914>',
     title: 'Surveillance',
     details:
       'Vinted · Leboncoin · eBay · Alertes personnalisées',
@@ -1676,7 +1676,7 @@ function buildPersonalizationPanel() {
 
   container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
-      `# ${EMOJIS.PERSONALIZATION} PERSONNALISE TON EXPÉRIENCE\n` +
+      `# PERSONNALISE TON EXPÉRIENCE\n` +
       '-# Sélectionne ce qui t’intéresse pour personnaliser les salons et les rôles de ton serveur. Tu pourras modifier tes choix à tout moment.'
     )
   );
@@ -5169,7 +5169,7 @@ function buildWatchMainPanel(guild, count = 0) {
     .setAccentColor(EMBED_COLOR)
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `# <:surveillance:1579620102511530107> SURVEILLANCE DES ANNONCES\n` +
+        `# <:surveillance:1579964817400397914> SURVEILLANCE DES ANNONCES\n` +
         '-# Crée et gère tes recherches sur Leboncoin, Vinted et eBay.'
       )
     )
