@@ -3466,7 +3466,11 @@ async function fetchLetterboxdList(baseUrl, limit = Infinity) {
 
     const result = [...films.values()].slice(0, limit);
 
-if (!result.length && !baseUrl.endsWith('/films/')) {
+if (
+  !result.length &&
+  !baseUrl.endsWith('/films/') &&
+  !baseUrl.endsWith('/watchlist/')
+) {
   throw new Error(
     'Aucun film récupéré depuis Letterboxd.'
   );
@@ -3570,20 +3574,73 @@ function pickRandomLetterboxdFilm(films) {
   ];
 }
 
+async function generateLetterboxdProgressBar(seen, total) {
+  const width = 1000;
+  const height = 28;
+  const radius = height / 2;
+
+  const ratio = total > 0
+    ? Math.max(0, Math.min(1, seen / total))
+    : 0;
+
+  const filledWidth = width * ratio;
+
+  const svg = `
+    <svg xmlns="http://www.w3.org/2000/svg"
+         width="${width}"
+         height="${height}"
+         viewBox="0 0 ${width} ${height}">
+
+      <defs>
+        <linearGradient id="letterboxd"
+                        x1="0%" y1="0%"
+                        x2="100%" y2="0%">
+          <stop offset="0%" stop-color="#FF8000"/>
+          <stop offset="50%" stop-color="#00D735"/>
+          <stop offset="100%" stop-color="#40BCF4"/>
+        </linearGradient>
+
+        <clipPath id="track">
+          <rect width="${width}"
+                height="${height}"
+                rx="${radius}"/>
+        </clipPath>
+      </defs>
+
+      <rect width="${width}"
+            height="${height}"
+            rx="${radius}"
+            fill="#41434A"/>
+
+      <g clip-path="url(#track)">
+        <rect width="${filledWidth}"
+              height="${height}"
+              rx="${Math.min(radius, filledWidth / 2)}"
+              fill="url(#letterboxd)"/>
+      </g>
+
+    </svg>
+  `;
+
+  return sharp(Buffer.from(svg))
+    .png()
+    .toBuffer();
+}
+
 async function buildLetterboxdProfilePanel(guild, userId) {
   const profile = await LetterboxdProfile.findOne({
     guildId: guild.id,
     userId
   }).lean();
 
-const emoji = findAvailableEmoji(
-  guild,
-  e => e.id === LETTERBOXD_CONFIG.emojiId
-)?.toString() || '🎬';
+  const emoji = findAvailableEmoji(
+    guild,
+    e => e.id === LETTERBOXD_CONFIG.emojiId
+  )?.toString() || '🎬';
 
   const container = new ContainerBuilder();
 
-    container.addTextDisplayComponents(
+  container.addTextDisplayComponents(
     new TextDisplayBuilder().setContent(
       profile
         ? `# ${emoji} Compte associé : [${profile.username}](https://letterboxd.com/${profile.username}/) ${EMOJIS.STATUS_ACTIVE}`
@@ -3596,6 +3653,108 @@ const emoji = findAvailableEmoji(
       .setDivider(true)
       .setSpacing(SeparatorSpacingSize.Small)
   );
+
+const files = [];
+
+if (profile) {
+  const [watched, watchlist, top500] =
+    await Promise.allSettled([
+      getLetterboxdWatchedFilms(profile.username),
+      getLetterboxdWatchlist(profile.username),
+      getLetterboxdTop500()
+    ]);
+
+  const watchedSlugs =
+    watched.status === 'fulfilled'
+      ? new Set(watched.value.map(film => film.slug))
+      : null;
+
+  const watchedCount = watchedSlugs?.size ?? null;
+
+  const watchlistCount =
+    watchlist.status === 'fulfilled'
+      ? watchlist.value.length
+      : null;
+
+  const formatCount = value =>
+    value === null
+      ? 'Indisponible'
+      : value.toLocaleString('fr-FR');
+
+  let stats =
+    `-# **${formatCount(watchedCount)}** films visionnés · ` +
+    `**${formatCount(watchlistCount)}** en watchlist`;
+
+  const hasProgress =
+    watchedSlugs !== null &&
+    top500.status === 'fulfilled' &&
+    top500.value.length > 0;
+
+  if (hasProgress) {
+    const total = top500.value.length;
+
+    const seen = top500.value.filter(
+      film => watchedSlugs.has(film.slug)
+    ).length;
+
+    const remaining = total - seen;
+    const percentage = (seen / total) * 100;
+
+    stats +=
+      `\n-# Top 500 — **${percentage.toLocaleString('fr-FR', {
+        maximumFractionDigits: 1
+      })} % visionnés**`;
+
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(stats)
+    );
+
+    try {
+      const progressBuffer =
+        await generateLetterboxdProgressBar(seen, total);
+
+      const fileName = 'letterboxd-progress.png';
+
+      files.push(
+        new AttachmentBuilder(progressBuffer, {
+          name: fileName
+        })
+      );
+
+      container.addMediaGalleryComponents(
+        new MediaGalleryBuilder().addItems(
+          new MediaGalleryItemBuilder()
+            .setURL(`attachment://${fileName}`)
+        )
+      );
+
+    } catch (error) {
+      console.error(
+        '[LETTERBOXD] Erreur barre de progression :',
+        error
+      );
+    }
+
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        `-# ${seen}/${total} films · ${remaining} restants`
+      )
+    );
+
+  } else {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        stats + '\n-# Top 500 — Statistiques indisponibles'
+      )
+    );
+  }
+
+  container.addSeparatorComponents(
+    new SeparatorBuilder()
+      .setDivider(true)
+      .setSpacing(SeparatorSpacingSize.Small)
+  );
+}
 
   const buttons = [
     new ButtonBuilder()
@@ -3628,7 +3787,7 @@ const emoji = findAvailableEmoji(
     new ActionRowBuilder().addComponents(...buttons)
   );
 
-  return container;
+  return { container, files };
 }
 
 function buildLetterboxdProfileModal(username = '') {
@@ -14630,16 +14789,19 @@ if (
     flags: MessageFlags.Ephemeral
   });
 
-  const container = await buildLetterboxdProfilePanel(
+const { container, files } =
+  await buildLetterboxdProfilePanel(
     interaction.guild,
     interaction.user.id
   );
 
-  return interaction.editReply({
-    components: [container],
-    flags: MessageFlags.IsComponentsV2,
-    allowedMentions: { parse: [] }
-  });
+return interaction.editReply({
+  components: [container],
+  files,
+  attachments: [],
+  flags: MessageFlags.IsComponentsV2,
+  allowedMentions: { parse: [] }
+});
 }
 
 
@@ -14679,7 +14841,7 @@ if (
 
 if (!/^[a-z0-9_]{1,30}$/.test(username)) {
   return interaction.editReply({
-    content: 'Ce pseudo Letterboxd est invalide.'
+    content: 'Pseudo Letterboxd invalide.'
   });
 }
 
@@ -14701,13 +14863,15 @@ if (!/^[a-z0-9_]{1,30}$/.test(username)) {
         new: true
       }
     );
-
-    const container = await buildLetterboxdProfilePanel(
-      interaction.guild,
-      interaction.user.id
-    );
+const { container, files } =
+  await buildLetterboxdProfilePanel(
+    interaction.guild,
+    interaction.user.id
+  );
 return interaction.editReply({
   components: [container],
+  files,
+  attachments: [],
   flags: MessageFlags.IsComponentsV2,
   allowedMentions: { parse: [] }
 });
@@ -14738,16 +14902,17 @@ if (
     guildId: interaction.guildId,
     userId: interaction.user.id
   });
-
-  const container = await buildLetterboxdProfilePanel(
+const { container, files } =
+  await buildLetterboxdProfilePanel(
     interaction.guild,
     interaction.user.id
   );
-
-  return interaction.editReply({
-    components: [container],
-    allowedMentions: { parse: [] }
-  });
+return interaction.editReply({
+  components: [container],
+  files,
+  attachments: [],
+  allowedMentions: { parse: [] }
+});
 }
 
 if (
