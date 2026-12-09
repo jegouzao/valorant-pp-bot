@@ -3164,8 +3164,8 @@ const emoji = findAvailableEmoji(
     .addActionRowComponents(
   new ActionRowBuilder().addComponents(
     new ButtonBuilder()
-      .setCustomId('letterboxd_profile_edit')
-      .setLabel('Associer mon profil Letterboxd')
+.setCustomId('letterboxd_profile_associate')
+.setLabel('Associer mon profil Letterboxd')
       .setStyle(ButtonStyle.Success),
 
     new ButtonBuilder()
@@ -3972,7 +3972,7 @@ const buttons = [
   return { container, files };
 }
 
-function buildLetterboxdProfileModal(username = '') {
+function buildLetterboxdProfileModal(username = '', associate = false) {
   const input = new TextInputBuilder()
     .setCustomId('letterboxd_username')
     .setLabel('Ton pseudo Letterboxd')
@@ -3987,7 +3987,11 @@ function buildLetterboxdProfileModal(username = '') {
   }
 
   return new ModalBuilder()
-    .setCustomId('letterboxd_profile_modal')
+    .setCustomId(
+  associate
+    ? 'letterboxd_profile_associate_modal'
+    : 'letterboxd_profile_modal'
+)
     .setTitle('Mon profil Letterboxd')
     .addComponents(
       new ActionRowBuilder().addComponents(input)
@@ -14986,6 +14990,33 @@ return interaction.editReply({
 });
 }
 
+// ASSOCIER MON PROFIL DEPUIS LA CINÉROULETTE
+
+if (
+  interaction.isButton() &&
+  interaction.customId === 'letterboxd_profile_associate'
+) {
+  const profile = await LetterboxdProfile.findOne({
+    guildId: interaction.guildId,
+    userId: interaction.user.id
+  }).lean();
+
+  if (profile) {
+    return interaction.reply({
+      content:
+        `${EMOJIS.STATUS_ACTIVE} **Ton profil Letterboxd est déjà associé.**\n` +
+        `-# Compte associé : [${profile.username}](https://letterboxd.com/${profile.username}/)\n` +
+        '-# Tu peux gérer ton association depuis le bouton « Mon profil ».',
+      flags: MessageFlags.Ephemeral,
+      allowedMentions: { parse: [] }
+    });
+  }
+
+  return interaction.showModal(
+    buildLetterboxdProfileModal('', true)
+  );
+}
+
 
 // MODIFIER MON PROFIL
 
@@ -14998,11 +15029,12 @@ if (
     userId: interaction.user.id
   }).lean();
 
-  return interaction.showModal(
-    buildLetterboxdProfileModal(
-      profile?.username || ''
-    )
-  );
+return interaction.showModal(
+  buildLetterboxdProfileModal(
+    profile?.username || '',
+    !profile
+  )
+);
 }
 
 
@@ -15010,7 +15042,10 @@ if (
 
 if (
   interaction.isModalSubmit() &&
-  interaction.customId === 'letterboxd_profile_modal'
+  (
+  interaction.customId === 'letterboxd_profile_modal' ||
+  interaction.customId === 'letterboxd_profile_associate_modal'
+)
 ) {
   await interaction.deferReply({
     flags: MessageFlags.Ephemeral
@@ -15032,19 +15067,48 @@ if (!/^[a-z0-9_]{1,30}$/.test(username)) {
   `https://letterboxd.com/${username}/watchlist/`
 );
 
-    await LetterboxdProfile.findOneAndUpdate(
-      {
-        guildId: interaction.guildId,
-        userId: interaction.user.id
-      },
-      {
-        $set: { username }
-      },
-      {
-        upsert: true,
-        new: true
-      }
-    );
+const profileKey = {
+  guildId: interaction.guildId,
+  userId: interaction.user.id
+};
+
+const isAssociation =
+  interaction.customId === 'letterboxd_profile_associate_modal';
+
+if (isAssociation) {
+  const result = await LetterboxdProfile.updateOne(
+    profileKey,
+    {
+      $setOnInsert: { username }
+    },
+    {
+      upsert: true
+    }
+  );
+
+  if (result.upsertedCount === 0) {
+    return interaction.editReply({
+      content:
+        `${EMOJIS.STATUS_ACTIVE} **Ton profil Letterboxd est déjà associé.**\n` +
+        '-# Aucune modification apportée à ton compte.'
+    });
+  }
+
+} else {
+  const result = await LetterboxdProfile.updateOne(
+    profileKey,
+    {
+      $set: { username }
+    }
+  );
+
+  if (result.matchedCount === 0) {
+    return interaction.editReply({
+      content:
+        'Aucun profil associé. Utilise le bouton « Associer mon profil Letterboxd ».'
+    });
+  }
+}
 const { container, files } =
   await buildLetterboxdProfilePanel(
     interaction.guild,
