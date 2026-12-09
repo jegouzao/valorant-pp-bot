@@ -10284,10 +10284,10 @@ if (!isAid) {
       new TextDisplayBuilder().setContent(`-# ${label}`)
     );
 
-    if (availabilityText) {
+if (availabilityText) {
   container.addTextDisplayComponents(
     new TextDisplayBuilder()
-      .setContent(availabilityText)
+      .setContent(`-# ${availabilityText}`)
   );
 }
 
