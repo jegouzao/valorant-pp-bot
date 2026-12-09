@@ -3801,12 +3801,7 @@ async function buildLetterboxdProfilePanel(guild, userId) {
 
   const container = new ContainerBuilder();
 
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(
-      profile
-        ? `# ${emoji} Compte associé : [${profile.username}](https://letterboxd.com/${profile.username}/) ${EMOJIS.STATUS_ACTIVE}`
-        : `# ${emoji} Mon profil Letterboxd`
-    )
+
   const files = [];
 
 if (!profile) {
