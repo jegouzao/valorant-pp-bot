@@ -3846,7 +3846,6 @@ if (profile) {
     stats += ` · Suivi depuis le ${date}`;
   }
 
-  addText(stats);
 
 const addProgress = async (
   label,
@@ -3930,14 +3929,16 @@ const addProgress = async (
     addText('-# Watchlist personnelle — Indisponible');
   }
 
-  container.addSeparatorComponents(
-    new SeparatorBuilder()
-      .setDivider(true)
-      .setSpacing(SeparatorSpacingSize.Small)
-  );
+container.addSeparatorComponents(
+  new SeparatorBuilder()
+    .setDivider(true)
+    .setSpacing(SeparatorSpacingSize.Small)
+);
+
+addText(stats);
 }
 
-  const buttons = [
+const buttons = [
     new ButtonBuilder()
       .setCustomId('letterboxd_profile_edit')
       .setLabel(
