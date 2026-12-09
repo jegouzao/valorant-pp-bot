@@ -3700,27 +3700,16 @@ async function syncLetterboxdWatchlistTracking(
   }
 }
 
-async function generateLetterboxdProgressBar(
-  seen,
-  total,
-  label
-) {
+async function generateLetterboxdProgressBar(seen, total) {
   const width = 1000;
-  const height = 48;
-  const barHeight = 14;
-  const barY = 32;
-  const radius = barHeight / 2;
+  const height = 14;
+  const radius = height / 2;
 
   const ratio = total > 0
     ? Math.max(0, Math.min(1, seen / total))
     : 0;
 
   const filledWidth = width * ratio;
-
-  const percentage = (ratio * 100).toLocaleString(
-    'fr-FR',
-    { maximumFractionDigits: 1 }
-  );
 
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg"
@@ -3739,25 +3728,15 @@ async function generateLetterboxdProgressBar(
         </linearGradient>
       </defs>
 
-      <text x="0" y="22"
-        font-family="Arial, sans-serif"
-        font-size="22"
-        fill="#B5BAC1"
-        xml:space="preserve"><tspan font-weight="bold">${label}</tspan><tspan> — ${seen}/${total} films · </tspan><tspan font-weight="bold">${percentage} %</tspan></text>
+      <rect width="${width}"
+            height="${height}"
+            rx="${radius}"
+            fill="#41434A"/>
 
-      <rect x="0"
-        y="${barY}"
-        width="${width}"
-        height="${barHeight}"
-        rx="${radius}"
-        fill="#41434A"/>
-
-      <rect x="0"
-        y="${barY}"
-        width="${filledWidth}"
-        height="${barHeight}"
-        rx="${Math.min(radius, filledWidth / 2)}"
-        fill="url(#letterboxd)"/>
+      <rect width="${filledWidth}"
+            height="${height}"
+            rx="${Math.min(radius, filledWidth / 2)}"
+            fill="url(#letterboxd)"/>
 
     </svg>
   `;
@@ -3870,21 +3849,25 @@ const addProgress = async (
   total,
   fileName
 ) => {
+  const percentage = total
+    ? (seen / total) * 100
+    : 0;
+
+  addText(
+    `**${label}** — ${seen}/${total} films · ` +
+    `**${percentage.toLocaleString('fr-FR', {
+      maximumFractionDigits: 1
+    })} %**`
+  );
+
   try {
     const buffer =
-      await generateLetterboxdProgressBar(
-        seen,
-        total,
-        label
-      );
+      await generateLetterboxdProgressBar(seen, total);
 
     container.addMediaGalleryComponents(
       new MediaGalleryBuilder().addItems(
         new MediaGalleryItemBuilder()
           .setURL(`attachment://${fileName}`)
-          .setDescription(
-            `${label} — ${seen}/${total} films`
-          )
       )
     );
 
@@ -3898,10 +3881,6 @@ const addProgress = async (
     console.error(
       '[LETTERBOXD] Erreur progression :',
       error
-    );
-
-    addText(
-      `-# **${label}** — ${seen}/${total} films`
     );
   }
 };
