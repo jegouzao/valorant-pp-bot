@@ -3078,7 +3078,8 @@ historyChannelId: SERVER.CINEMA_HISTORY_CHANNEL_ID,
   language: 'fr-FR',
   region: 'FR',
 
-  cacheDurationMs: 6 * 60 * 60 * 1000,
+cacheDurationMs: 60 * 1000,
+top500CacheDurationMs: 6 * 60 * 60 * 1000,
   requestTimeoutMs: 15000,
 
 castLimit: 5
@@ -3507,11 +3508,15 @@ if (
       );
     }
 
-    letterboxdListCache.set(baseUrl, {
-      films: result,
-      expiresAt:
-        Date.now() + LETTERBOXD_CONFIG.cacheDurationMs
-    });
+letterboxdListCache.set(baseUrl, {
+  films: result,
+  expiresAt:
+    Date.now() + (
+      baseUrl === LETTERBOXD_CONFIG.top500Url
+        ? LETTERBOXD_CONFIG.top500CacheDurationMs
+        : LETTERBOXD_CONFIG.cacheDurationMs
+    )
+});
 
     console.log(
       `[LETTERBOXD] ${result.length} films récupérés — ${baseUrl}`
