@@ -3814,19 +3814,56 @@ if (profile) {
     );
   };
 
+  let tracking = null;
+
+  if (
+    watchedSlugs !== null &&
+    watchlist.status === 'fulfilled'
+  ) {
+    try {
+      tracking = await syncLetterboxdWatchlistTracking(
+        profile,
+        watchedSlugs,
+        watchlist.value
+      );
+    } catch (error) {
+      console.error(
+        '[LETTERBOXD] Erreur suivi watchlist :',
+        error
+      );
+    }
+  }
+
+  let stats =
+    `-# **${formatCount(watchedCount)}** films visionnés · ` +
+    `**${formatCount(watchlistCount)}** en watchlist`;
+
+  if (tracking) {
+    const date = new Intl.DateTimeFormat('fr-FR', {
+      day: '2-digit',
+      month: '2-digit',
+      year: 'numeric',
+      timeZone: 'Europe/Paris'
+    }).format(new Date(tracking.startedAt));
+
+    stats += ` · *Suivi depuis le ${date}*`;
+  }
+
+  addText(stats);
+
   const addProgress = async (
     label,
     seen,
     total,
     fileName
   ) => {
-    const remaining = total - seen;
     const percentage = total
       ? (seen / total) * 100
       : 0;
 
     addText(
-      `-# **${label}** — **${percentage.toLocaleString('fr-FR', {
+      `-# **${label}** — ${seen}/${total} films · ` +
+      `**${percentage.toLocaleString('fr-FR', {
         maximumFractionDigits: 1
       })} %**`
     );
@@ -3835,11 +3872,6 @@ if (profile) {
       const buffer =
         await generateLetterboxdProgressBar(seen, total);
 
-      const attachment = new AttachmentBuilder(
-        buffer,
-        { name: fileName }
-      );
-
       container.addMediaGalleryComponents(
         new MediaGalleryBuilder().addItems(
           new MediaGalleryItemBuilder()
@@ -3847,7 +3879,11 @@ if (profile) {
         )
       );
 
-      files.push(attachment);
+      files.push(
+        new AttachmentBuilder(buffer, {
+          name: fileName
+        })
+      );
 
     } catch (error) {
       console.error(
@@ -3855,18 +3891,9 @@ if (profile) {
         error
       );
     }
-
-    addText(
-      `-# ${seen}/${total} films visionnés · ${remaining} restants`
-    );
   };
 
-  addText(
-    `-# **${formatCount(watchedCount)}** films visionnés · ` +
-    `**${formatCount(watchlistCount)}** en watchlist`
-  );
-
-  // PROGRESSION TOP 500
+  // TOP 500
 
   if (
     watchedSlugs !== null &&
@@ -3884,54 +3911,25 @@ if (profile) {
       total,
       'letterboxd-top500.png'
     );
-
   } else {
     addText('-# Top 500 — Indisponible');
   }
 
-  // PROGRESSION WATCHLIST PERSONNELLE
+  // WATCHLIST PERSONNELLE
 
-  if (
-    watchedSlugs !== null &&
-    watchlist.status === 'fulfilled'
-  ) {
-    try {
-      const tracking =
-        await syncLetterboxdWatchlistTracking(
-          profile,
-          watchedSlugs,
-          watchlist.value
-        );
-
-      if (tracking.total > 0) {
-        await addProgress(
-          'Watchlist personnelle',
-          tracking.seen,
-          tracking.total,
-          'letterboxd-watchlist.png'
-        );
-      } else {
-        addText('-# Watchlist personnelle — Aucun film suivi');
-      }
-
-      const date = new Intl.DateTimeFormat('fr-FR', {
-        day: 'numeric',
-        month: 'long',
-        year: 'numeric',
-        timeZone: 'Europe/Paris'
-      }).format(new Date(tracking.startedAt));
-
-      addText(`-# *Suivi depuis le ${date}*`);
-
-    } catch (error) {
-      console.error(
-        '[LETTERBOXD] Erreur suivi watchlist :',
-        error
+  if (tracking) {
+    if (tracking.total > 0) {
+      await addProgress(
+        'Watchlist personnelle',
+        tracking.seen,
+        tracking.total,
+        'letterboxd-watchlist.png'
       );
-
-      addText('-# Suivi de la watchlist indisponible');
+    } else {
+      addText(
+        '-# Watchlist personnelle — Aucun film suivi'
+      );
     }
-
   } else {
     addText('-# Watchlist personnelle — Indisponible');
   }
