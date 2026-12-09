@@ -3765,11 +3765,18 @@ async function getLetterboxdAvatar(username) {
     const $ = await fetchLetterboxdPage(profileUrl);
 
     const rawUrl =
+      $('meta[property="og:image"]').attr('content') ||
+      $('meta[name="twitter:image"]').attr('content') ||
       $('.profile-header .avatar img').first().attr('src') ||
-      $('.profile-header .avatar img').first().attr('data-src') ||
-      $('.profile-avatar img').first().attr('src');
+      $('.profile-avatar img').first().attr('src') ||
+      $('.profile-header .avatar img').first().attr('data-src');
 
-    if (!rawUrl) return null;
+    if (!rawUrl) {
+      console.warn(
+        `[LETTERBOXD] Avatar introuvable : ${username}`
+      );
+      return null;
+    }
 
     const url = new URL(rawUrl, profileUrl);
 
@@ -3780,10 +3787,18 @@ async function getLetterboxdAvatar(username) {
       expiresAt: Date.now() + 60 * 60 * 1000
     });
 
+    console.log(
+      `[LETTERBOXD] Avatar ${username} : ${url.href}`
+    );
+
     return url.href;
 
   } catch (error) {
-    console.error('[LETTERBOXD] Erreur avatar :', error.message);
+    console.error(
+      '[LETTERBOXD] Erreur avatar :',
+      error.message
+    );
+
     return null;
   }
 }
