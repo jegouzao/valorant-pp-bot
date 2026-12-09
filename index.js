@@ -3702,7 +3702,7 @@ async function syncLetterboxdWatchlistTracking(
 
 async function generateLetterboxdProgressBar(seen, total) {
   const width = 1000;
-  const height = 10;
+  const height = 14;
   const radius = height / 2;
 
   const ratio = total > 0
@@ -3719,8 +3719,9 @@ async function generateLetterboxdProgressBar(seen, total) {
 
       <defs>
         <linearGradient id="letterboxd"
-                        x1="0%" y1="0%"
-                        x2="100%" y2="0%">
+                gradientUnits="userSpaceOnUse"
+                x1="0" y1="0"
+                x2="${Math.max(1, filledWidth)}" y2="0">
           <stop offset="0%" stop-color="#FF8000"/>
           <stop offset="50%" stop-color="#00D735"/>
           <stop offset="100%" stop-color="#40BCF4"/>
