@@ -10284,12 +10284,7 @@ if (!isAid) {
       new TextDisplayBuilder().setContent(`-# ${label}`)
     );
 
-if (availabilityText) {
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder()
-      .setContent(`-# ${availabilityText}`)
-  );
-}
+
 
     return addReferralEditButton(container, offer);
   }
@@ -10302,9 +10297,7 @@ if (offer.draft) {
   lines.push('-# Informations non vérifiées');
 }
 
-if (availabilityText) {
-  lines.push(`-# ${availabilityText}`);
-}
+
 
 container.addTextDisplayComponents(
   new TextDisplayBuilder().setContent(lines.join('\n'))
@@ -10344,14 +10337,25 @@ container.addTextDisplayComponents(
     );
   }
 
-  if (offer.notice && !offer.draft) {
-    container.addSeparatorComponents(separator());
-    container.addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `-# ${offer.notice}`
-      )
-    );
-  }
+const footerLines = [];
+
+if (availabilityText) {
+  footerLines.push(`-# ${availabilityText}`);
+}
+
+if (offer.notice && !offer.draft) {
+  footerLines.push(`-# ${offer.notice}`);
+}
+
+if (footerLines.length) {
+  container.addSeparatorComponents(separator());
+
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(
+      footerLines.join('\n\n')
+    )
+  );
+}
 
   const buttons = [];
 
