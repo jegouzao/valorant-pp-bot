@@ -3441,6 +3441,19 @@ async function fetchLetterboxdList(baseUrl, limit = Infinity) {
 
       const $ = await fetchLetterboxdPage(pageUrl);
 
+      const profileMatch = baseUrl.match(
+  /^https:\/\/letterboxd\.com\/([a-z0-9_]+)\/(?:films|watchlist)\/$/i
+);
+
+if (profileMatch && pageUrl === baseUrl) {
+  const username = profileMatch[1];
+  const cachedAvatar = letterboxdAvatarCache.get(username);
+
+  if (!cachedAvatar || cachedAvatar.expiresAt <= Date.now()) {
+    cacheLetterboxdAvatar($, pageUrl, username);
+  }
+}
+
       $('[data-film-slug], [data-item-slug], [data-target-link]')
         .each((_, element) => {
           const item = $(element);
@@ -3753,34 +3766,25 @@ async function generateLetterboxdProgressBar(seen, total) {
 
 const letterboxdAvatarCache = new Map();
 
-async function getLetterboxdAvatar(username) {
-  const cached = letterboxdAvatarCache.get(username);
-
-  if (cached && cached.expiresAt > Date.now()) {
-    return cached.url;
-  }
-
+function cacheLetterboxdAvatar($, pageUrl, username) {
   try {
-    const profileUrl = `https://letterboxd.com/${username}/`;
-    const $ = await fetchLetterboxdPage(profileUrl);
-
     const rawUrl =
-      $('meta[property="og:image"]').attr('content') ||
-      $('meta[name="twitter:image"]').attr('content') ||
       $('.profile-header .avatar img').first().attr('src') ||
       $('.profile-avatar img').first().attr('src') ||
-      $('.profile-header .avatar img').first().attr('data-src');
+      $('.profile-header .avatar img').first().attr('data-src') ||
+      $(`a.avatar[href="/${username}/"] img`).first().attr('src') ||
+      $(`a[href="/${username}/"] .avatar img`).first().attr('src');
 
     if (!rawUrl) {
-      console.warn(
-        `[LETTERBOXD] Avatar introuvable : ${username}`
+      console.log(
+        `[LETTERBOXD] Avatar absent du HTML : ${pageUrl}`
       );
-      return null;
+      return;
     }
 
-    const url = new URL(rawUrl, profileUrl);
+    const url = new URL(rawUrl, pageUrl);
 
-    if (url.protocol !== 'https:') return null;
+    if (url.protocol !== 'https:') return;
 
     letterboxdAvatarCache.set(username, {
       url: url.href,
@@ -3788,18 +3792,14 @@ async function getLetterboxdAvatar(username) {
     });
 
     console.log(
-      `[LETTERBOXD] Avatar ${username} : ${url.href}`
+      `[LETTERBOXD] Avatar récupéré : ${username} — ${url.href}`
     );
-
-    return url.href;
 
   } catch (error) {
-    console.error(
-      '[LETTERBOXD] Erreur avatar :',
+    console.warn(
+      '[LETTERBOXD] Extraction avatar :',
       error.message
     );
-
-    return null;
   }
 }
 
@@ -3834,13 +3834,12 @@ if (!profile) {
 }
 
 if (profile) {
-  const [watched, watchlist, top500, avatar] =
-    await Promise.allSettled([
-      getLetterboxdWatchedFilms(profile.username),
-      getLetterboxdWatchlist(profile.username),
-      getLetterboxdTop500(),
-      getLetterboxdAvatar(profile.username)
-    ]);
+const [watched, watchlist, top500] =
+  await Promise.allSettled([
+    getLetterboxdWatchedFilms(profile.username),
+    getLetterboxdWatchlist(profile.username),
+    getLetterboxdTop500()
+  ]);
 
   const watchedSlugs =
     watched.status === 'fulfilled'
@@ -3906,9 +3905,12 @@ const header =
   `${EMOJIS.STATUS_ACTIVE}\n` +
   stats;
 
+const cachedAvatar =
+  letterboxdAvatarCache.get(profile.username);
+
 const avatarUrl =
-  avatar.status === 'fulfilled'
-    ? avatar.value
+  cachedAvatar && cachedAvatar.expiresAt > Date.now()
+    ? cachedAvatar.url
     : null;
 
 if (avatarUrl) {
