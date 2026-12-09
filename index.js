@@ -3751,6 +3751,43 @@ async function generateLetterboxdProgressBar(seen, total) {
     .toBuffer();
 }
 
+const letterboxdAvatarCache = new Map();
+
+async function getLetterboxdAvatar(username) {
+  const cached = letterboxdAvatarCache.get(username);
+
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.url;
+  }
+
+  try {
+    const profileUrl = `https://letterboxd.com/${username}/`;
+    const $ = await fetchLetterboxdPage(profileUrl);
+
+    const rawUrl =
+      $('.profile-header .avatar img').first().attr('src') ||
+      $('.profile-header .avatar img').first().attr('data-src') ||
+      $('.profile-avatar img').first().attr('src');
+
+    if (!rawUrl) return null;
+
+    const url = new URL(rawUrl, profileUrl);
+
+    if (url.protocol !== 'https:') return null;
+
+    letterboxdAvatarCache.set(username, {
+      url: url.href,
+      expiresAt: Date.now() + 60 * 60 * 1000
+    });
+
+    return url.href;
+
+  } catch (error) {
+    console.error('[LETTERBOXD] Erreur avatar :', error.message);
+    return null;
+  }
+}
+
 async function buildLetterboxdProfilePanel(guild, userId) {
   const profile = await LetterboxdProfile.findOne({
     guildId: guild.id,
@@ -3770,6 +3807,13 @@ async function buildLetterboxdProfilePanel(guild, userId) {
         ? `# ${emoji} Compte associé : [${profile.username}](https://letterboxd.com/${profile.username}/) ${EMOJIS.STATUS_ACTIVE}`
         : `# ${emoji} Mon profil Letterboxd`
     )
+  const files = [];
+
+if (!profile) {
+  container.addTextDisplayComponents(
+    new TextDisplayBuilder().setContent(
+      `# ${emoji} Mon profil Letterboxd`
+    )
   );
 
   container.addSeparatorComponents(
@@ -3777,15 +3821,15 @@ async function buildLetterboxdProfilePanel(guild, userId) {
       .setDivider(true)
       .setSpacing(SeparatorSpacingSize.Small)
   );
-
-const files = [];
+}
 
 if (profile) {
-  const [watched, watchlist, top500] =
+  const [watched, watchlist, top500, avatar] =
     await Promise.allSettled([
       getLetterboxdWatchedFilms(profile.username),
       getLetterboxdWatchlist(profile.username),
-      getLetterboxdTop500()
+      getLetterboxdTop500(),
+      getLetterboxdAvatar(profile.username)
     ]);
 
   const watchedSlugs =
@@ -3843,9 +3887,39 @@ if (profile) {
       timeZone: 'Europe/Paris'
     }).format(new Date(tracking.startedAt));
 
-    stats += ` · Suivi depuis le ${date}`;
-  }
+  stats += `\n-# Suivi depuis le ${date}`;
+}
 
+const header =
+  `# ${emoji} Compte associé : ` +
+  `[${profile.username}](https://letterboxd.com/${profile.username}/) ` +
+  `${EMOJIS.STATUS_ACTIVE}\n` +
+  stats;
+
+const avatarUrl =
+  avatar.status === 'fulfilled'
+    ? avatar.value
+    : null;
+
+if (avatarUrl) {
+  container.addSectionComponents(
+    new SectionBuilder()
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(header)
+      )
+      .setThumbnailAccessory(
+        new ThumbnailBuilder().setURL(avatarUrl)
+      )
+  );
+} else {
+  addText(header);
+}
+
+container.addSeparatorComponents(
+  new SeparatorBuilder()
+    .setDivider(true)
+    .setSpacing(SeparatorSpacingSize.Small)
+);
 
 const addProgress = async (
   label,
@@ -3935,7 +4009,6 @@ container.addSeparatorComponents(
     .setSpacing(SeparatorSpacingSize.Small)
 );
 
-addText(stats);
 }
 
 const buttons = [
