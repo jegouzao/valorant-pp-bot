@@ -10298,14 +10298,12 @@ if (!isAid) {
     `# ${emoji}${getReferralTitle(offer)}`
   ];
 
-  if (offer.draft) {
-    lines.push('-# Informations non vérifiées');
-  } else if (offer.verifiedAt) {
-    lines.push(`-# Offre vérifiée le ${offer.verifiedAt}`);
-  }
+if (offer.draft) {
+  lines.push('-# Informations non vérifiées');
+}
 
 if (availabilityText) {
-  lines.push(availabilityText);
+  lines.push(`-# ${availabilityText}`);
 }
 
 container.addTextDisplayComponents(
