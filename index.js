@@ -3700,16 +3700,27 @@ async function syncLetterboxdWatchlistTracking(
   }
 }
 
-async function generateLetterboxdProgressBar(seen, total) {
+async function generateLetterboxdProgressBar(
+  seen,
+  total,
+  label
+) {
   const width = 1000;
-  const height = 14;
-  const radius = height / 2;
+  const height = 48;
+  const barHeight = 14;
+  const barY = 32;
+  const radius = barHeight / 2;
 
   const ratio = total > 0
     ? Math.max(0, Math.min(1, seen / total))
     : 0;
 
   const filledWidth = width * ratio;
+
+  const percentage = (ratio * 100).toLocaleString(
+    'fr-FR',
+    { maximumFractionDigits: 1 }
+  );
 
   const svg = `
     <svg xmlns="http://www.w3.org/2000/svg"
@@ -3719,32 +3730,34 @@ async function generateLetterboxdProgressBar(seen, total) {
 
       <defs>
         <linearGradient id="letterboxd"
-                gradientUnits="userSpaceOnUse"
-                x1="0" y1="0"
-                x2="${Math.max(1, filledWidth)}" y2="0">
+          gradientUnits="userSpaceOnUse"
+          x1="0" y1="0"
+          x2="${Math.max(1, filledWidth)}" y2="0">
           <stop offset="0%" stop-color="#FF8000"/>
           <stop offset="50%" stop-color="#00D735"/>
           <stop offset="100%" stop-color="#40BCF4"/>
         </linearGradient>
-
-        <clipPath id="track">
-          <rect width="${width}"
-                height="${height}"
-                rx="${radius}"/>
-        </clipPath>
       </defs>
 
-      <rect width="${width}"
-            height="${height}"
-            rx="${radius}"
-            fill="#41434A"/>
+      <text x="0" y="22"
+        font-family="Arial, sans-serif"
+        font-size="22"
+        fill="#B5BAC1"
+        xml:space="preserve"><tspan font-weight="bold">${label}</tspan><tspan> — ${seen}/${total} films · </tspan><tspan font-weight="bold">${percentage} %</tspan></text>
 
-      <g clip-path="url(#track)">
-        <rect width="${filledWidth}"
-              height="${height}"
-              rx="${Math.min(radius, filledWidth / 2)}"
-              fill="url(#letterboxd)"/>
-      </g>
+      <rect x="0"
+        y="${barY}"
+        width="${width}"
+        height="${barHeight}"
+        rx="${radius}"
+        fill="#41434A"/>
+
+      <rect x="0"
+        y="${barY}"
+        width="${filledWidth}"
+        height="${barHeight}"
+        rx="${Math.min(radius, filledWidth / 2)}"
+        fill="url(#letterboxd)"/>
 
     </svg>
   `;
@@ -3846,53 +3859,52 @@ if (profile) {
       timeZone: 'Europe/Paris'
     }).format(new Date(tracking.startedAt));
 
-    stats += ` · *Suivi depuis le ${date}*`;
+    stats += ` · Suivi depuis le ${date}`;
   }
 
   addText(stats);
 
-  const addProgress = async (
-    label,
-    seen,
-    total,
-    fileName
-  ) => {
-    const percentage = total
-      ? (seen / total) * 100
-      : 0;
+const addProgress = async (
+  label,
+  seen,
+  total,
+  fileName
+) => {
+  try {
+    const buffer =
+      await generateLetterboxdProgressBar(
+        seen,
+        total,
+        label
+      );
 
-    addText(
-      `-# **${label}** — ${seen}/${total} films · ` +
-      `**${percentage.toLocaleString('fr-FR', {
-        maximumFractionDigits: 1
-      })} %**`
+    container.addMediaGalleryComponents(
+      new MediaGalleryBuilder().addItems(
+        new MediaGalleryItemBuilder()
+          .setURL(`attachment://${fileName}`)
+          .setDescription(
+            `${label} — ${seen}/${total} films`
+          )
+      )
     );
 
-    try {
-      const buffer =
-        await generateLetterboxdProgressBar(seen, total);
+    files.push(
+      new AttachmentBuilder(buffer, {
+        name: fileName
+      })
+    );
 
-      container.addMediaGalleryComponents(
-        new MediaGalleryBuilder().addItems(
-          new MediaGalleryItemBuilder()
-            .setURL(`attachment://${fileName}`)
-        )
-      );
+  } catch (error) {
+    console.error(
+      '[LETTERBOXD] Erreur progression :',
+      error
+    );
 
-      files.push(
-        new AttachmentBuilder(buffer, {
-          name: fileName
-        })
-      );
-
-    } catch (error) {
-      console.error(
-        '[LETTERBOXD] Erreur progression :',
-        error
-      );
-    }
-  };
-
+    addText(
+      `-# **${label}** — ${seen}/${total} films`
+    );
+  }
+};
   // TOP 500
 
   if (
