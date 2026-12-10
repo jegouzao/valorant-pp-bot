@@ -11812,7 +11812,7 @@ async function migrateExistingPPPlayers(guild) {
   const role = await guild.roles.fetch(ROLE_VALORANT);
 
   if (!role) {
-    throw new Error('Rôle Joueur PP introuvable.');
+    throw new Error('Rôle Section VALORANT introuvable.');
   }
 
   const riotUsers = await RiotUser.find({}).lean();
