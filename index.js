@@ -188,7 +188,9 @@ const SPAM_INTERVAL = 5000; // 5 secondes
 const STRIKE_WINDOW_MS = 24 * 60 * 60 * 1000; // 24h
 const SERVER_TAG_ROLE_ID = SERVER.SERVER_TAG_ROLE_ID;
 const SERVER_TAG_GUILD_ID = process.env.GUILD_ID;
-let saveTimeouts = new Map();
+const saveTimeouts = new Map();
+const gamePersistenceQueues = new Map();
+const deletedGameIds = new Set();
 function getActiveStrike(strikeMap, userId, now = Date.now()) {
   const data = strikeMap.get(userId);
 
@@ -235,6 +237,8 @@ function getSpamPenalty(strike) {
   };
 }
 function saveGameDebounced(game) {
+  if (!game?.id || deletedGameIds.has(game.id)) return;
+
   const existingTimeout = saveTimeouts.get(game.id);
 
   if (existingTimeout) {
@@ -243,7 +247,9 @@ function saveGameDebounced(game) {
 
   const timeout = setTimeout(async () => {
     try {
-      await saveGame(game);
+      if (!deletedGameIds.has(game.id)) {
+        await saveGame(game);
+      }
     } catch (err) {
       console.error(
         `❌ Sauvegarde échouée pour la partie ${game.id} :`,
@@ -251,10 +257,14 @@ function saveGameDebounced(game) {
       );
 
       setTimeout(() => {
-        if (!saveTimeouts.has(game.id)) {
+        if (
+          !deletedGameIds.has(game.id) &&
+          !saveTimeouts.has(game.id)
+        ) {
           saveGameDebounced(game);
         }
       }, 5000);
+
     } finally {
       if (saveTimeouts.get(game.id) === timeout) {
         saveTimeouts.delete(game.id);
@@ -264,6 +274,7 @@ function saveGameDebounced(game) {
 
   saveTimeouts.set(game.id, timeout);
 }
+
 function extractUrls(content = '') {
   return content.match(/https?:\/\/[^\s]+/gi) || [];
 }
@@ -823,6 +834,7 @@ function getModeratorName(guild, moderator) {
 // ✅ Salons vocaux à ne jamais supprimer automatiquement
 const EXEMPT_VC_IDS = [
   AUTO_CREATE_VC_ID,
+  SERVER.WAITING_ROOM_ID,
   ...SERVER.PROTECTED_VC_IDS
 ];
 
@@ -920,6 +932,267 @@ async function sortValorantVoiceChannels(guild) {
   );
 }
 const ppCreationLocks = new Set();
+
+const ppWaitingQueues = new Map();
+const ppDispatchLocks = new Map();
+const ppWaitingEvents = new Map();
+const ppReadyGuilds = new Set();
+const ppPendingTransfers = new Map();
+
+function getPPTransferKey(guild, userId) {
+  return `${guild.id}:${userId}`;
+}
+let ppQueueReady = false;
+
+function recordPPWaitingEvent(guild, userId, joined) {
+  const events = ppWaitingEvents.get(guild.id) || [];
+
+  events.push({ userId, joined });
+
+  ppWaitingEvents.set(guild.id, events);
+}
+
+function isEligiblePPMember(member) {
+  return (
+    member &&
+    !member.user.bot &&
+    member.roles.cache.has(ROLE_VERIFIE) &&
+    member.roles.cache.has(ROLE_VALORANT) &&
+    Boolean(getMemberRankKey(member))
+  );
+}
+
+function isMemberInPP(userId) {
+  return gamesData.games.some(game =>
+    game.players?.includes(userId) ||
+    game.attackers?.some(p => p.id === userId) ||
+    game.defenders?.some(p => p.id === userId) ||
+    Object.prototype.hasOwnProperty.call(
+      game.spectators || {},
+      userId
+    )
+  );
+}
+
+async function dispatchPPWaitingQueue(guild) {
+  if (!ppReadyGuilds.has(guild.id)) return;
+
+  const previous =
+    ppDispatchLocks.get(guild.id) || Promise.resolve();
+
+  const operation = previous.catch(() => {}).then(async () => {
+    const lobby = guild.channels.cache.get(
+      SERVER.WAITING_ROOM_ID
+    );
+
+    if (!lobby) return;
+
+    const key = `ppWaitingQueue_${guild.id}`;
+
+    let queue = ppWaitingQueues.get(guild.id);
+
+    if (!queue) {
+      const stored = await getConfigValue(key, []);
+      queue = Array.isArray(stored) ? stored : [];
+    }
+
+    function refreshQueue() {
+      const events = ppWaitingEvents.get(guild.id) || [];
+
+      ppWaitingEvents.set(guild.id, []);
+
+      for (const event of events) {
+        queue = queue.filter(id => id !== event.userId);
+
+        if (event.joined) {
+          queue.push(event.userId);
+        }
+      }
+
+      queue = [...new Set(queue)].filter(id =>
+        lobby.members.has(id)
+      );
+
+      for (const member of lobby.members.values()) {
+        if (
+          isEligiblePPMember(member) &&
+          !queue.includes(member.id)
+        ) {
+          queue.push(member.id);
+        }
+      }
+
+      ppWaitingQueues.set(guild.id, queue);
+    }
+
+    refreshQueue();
+
+    await setConfigValue(key, [...queue]);
+
+    const preparations = gamesData.games
+      .filter(game =>
+        !game.attackers?.length &&
+        !game.defenders?.length &&
+        !gameLocks[game.id]
+      )
+      .sort((a, b) =>
+        BigInt(a.id) < BigInt(b.id) ? -1 : 1
+      );
+
+    for (const game of preparations) {
+      const prep = guild.channels.cache.get(game.waitingVC);
+
+      if (!prep) continue;
+
+      let occupied = Math.max(
+        prep.members.size,
+        game.players.length
+      );
+
+      while (occupied < 10) {
+        refreshQueue();
+
+        if (
+          gameLocks[game.id] ||
+          !gamesData.games.includes(game) ||
+          game.attackers?.length ||
+          game.defenders?.length
+        ) break;
+
+        const id = queue.find(userId => {
+          const member = lobby.members.get(userId);
+
+          return (
+            isEligiblePPMember(member) &&
+            !isMemberInPP(userId) &&
+            member.voice.channelId === lobby.id &&
+            !ppPendingTransfers.has(
+              getPPTransferKey(guild, userId)
+            )
+          );
+        });
+
+        if (!id) break;
+
+        const member = lobby.members.get(id);
+        const transferKey = getPPTransferKey(guild, id);
+
+        ppPendingTransfers.set(transferKey, game.id);
+
+        try {
+          await member.voice.setChannel(
+            prep,
+            'Distribution FIFO PP'
+          );
+
+          // Attendre la confirmation de l'état vocal Discord.
+          for (let attempt = 0; attempt < 30; attempt++) {
+            if (member.voice.channelId === prep.id) break;
+
+            await new Promise(resolve =>
+              setTimeout(resolve, 100)
+            );
+          }
+
+          if (member.voice.channelId !== prep.id) {
+            throw new Error('Transfert vocal non confirmé');
+          }
+
+          if (!game.players.includes(id)) {
+            game.players.push(id);
+          }
+
+          queue = queue.filter(userId => userId !== id);
+
+          occupied = Math.max(
+            prep.members.size,
+            game.players.length
+          );
+
+          await saveGame(game);
+
+          scheduleRegistrationUpdate(guild, game);
+
+          refreshQueue();
+
+          await setConfigValue(key, [...queue]);
+
+        } catch (error) {
+          console.error(
+            `❌ Transfert FIFO impossible : ${id}`,
+            error
+          );
+
+          break;
+
+        } finally {
+          ppPendingTransfers.delete(transferKey);
+        }
+      }
+    }
+
+    refreshQueue();
+
+    await setConfigValue(key, [...queue]);
+  });
+
+  ppDispatchLocks.set(guild.id, operation);
+
+  try {
+    await operation;
+
+  } finally {
+    if (ppDispatchLocks.get(guild.id) === operation) {
+      ppDispatchLocks.delete(guild.id);
+    }
+  }
+}
+
+async function returnPPMembersToQueue(guild, game) {
+  const lobby = guild.channels.cache.get(
+    SERVER.WAITING_ROOM_ID
+  );
+
+  if (!lobby) {
+    console.error('❌ File d’attente introuvable.');
+    return;
+  }
+
+  const channelIds = [
+    game.attVC,
+    game.defVC,
+    game.waitingVC
+  ].filter(Boolean);
+
+  for (const channelId of channelIds) {
+    const channel = guild.channels.cache.get(channelId);
+
+    if (!channel || channel.id === lobby.id) continue;
+
+    for (const member of [...channel.members.values()]) {
+      if (
+        member.user.bot ||
+        member.voice.channelId !== channelId
+      ) continue;
+
+      try {
+        if (game.spectators?.[member.id]) {
+          await restoreSpectatorNickname(member);
+        }
+
+        if (member.voice.channelId !== channelId) continue;
+
+        await member.voice.setChannel(lobby);
+
+      } catch (error) {
+        console.error(
+          `❌ Retour en file impossible : ${member.id}`,
+          error
+        );
+      }
+    }
+  }
+}
 const gameLocks = {};
 const spectatorOriginalNicknames = new Map();
 
@@ -1424,15 +1697,44 @@ async function getAllGames() {
 }
 
 
+function queueGamePersistence(gameId, operation) {
+  const previous =
+    gamePersistenceQueues.get(gameId) || Promise.resolve();
+
+  const current = previous
+    .catch(() => {})
+    .then(operation);
+
+  gamePersistenceQueues.set(gameId, current);
+
+  current.finally(() => {
+    if (gamePersistenceQueues.get(gameId) === current) {
+      gamePersistenceQueues.delete(gameId);
+    }
+  }).catch(() => {});
+
+  return current;
+}
+
 async function saveGame(gameData) {
-  await Game.updateOne(
-    { id: gameData.id },
-    { $set: gameData },
-    { upsert: true }
-  );
+  const gameId = gameData.id;
+
+  if (deletedGameIds.has(gameId)) return;
+
+  return queueGamePersistence(gameId, async () => {
+    if (deletedGameIds.has(gameId)) return;
+
+    await Game.updateOne(
+      { id: gameId },
+      { $set: gameData },
+      { upsert: true }
+    );
+  });
 }
 
 async function deleteGame(gameId) {
+  deletedGameIds.add(gameId);
+
   const pendingTimeout = saveTimeouts.get(gameId);
 
   if (pendingTimeout) {
@@ -1440,8 +1742,12 @@ async function deleteGame(gameId) {
     saveTimeouts.delete(gameId);
   }
 
-  await Game.deleteOne({ id: gameId });
+  return queueGamePersistence(gameId, async () => {
+    await Game.deleteOne({ id: gameId });
+  });
 }
+
+
 
 
 
@@ -11804,96 +12110,6 @@ const allSent =
 }
 }
 
-async function migrateAllMembersValorant(guild) {
-  const migrationKey = `allMembersValorantV1_${guild.id}`;
-
-  if (await getConfigValue(migrationKey, false)) return;
-
-  const defaultRoles = [
-    ROLE_VERIFIE,
-    ROLE_VALORANT,
-    ROLE_NOTIF_PP
-  ];
-
-  const rankRoleIds = Object.values(RANK_ROLES);
-
-  await guild.roles.fetch();
-
-  for (const roleId of [...defaultRoles, RANK_ROLES.Platinum3]) {
-    const role = guild.roles.cache.get(roleId);
-
-    if (!role || !role.editable) {
-      throw new Error(`Rôle inaccessible : ${roleId}`);
-    }
-  }
-
-  const members = await guild.members.fetch();
-
-  let updated = 0;
-  let unchanged = 0;
-  let skipped = 0;
-  let errors = 0;
-
-  console.log('🔄 Migration générale VALORANT en cours...');
-
-  for (const member of members.values()) {
-    if (member.user.bot) {
-      skipped++;
-      continue;
-    }
-
-    try {
-      const rolesToAdd = defaultRoles.filter(
-        roleId => !member.roles.cache.has(roleId)
-      );
-
-      const hasRank = rankRoleIds.some(
-        roleId => member.roles.cache.has(roleId)
-      );
-
-      if (!hasRank) {
-        rolesToAdd.push(RANK_ROLES.Platinum3);
-      }
-
-      if (!rolesToAdd.length) {
-        unchanged++;
-        continue;
-      }
-
-      for (const roleId of rolesToAdd) {
-        await member.roles.add(
-          roleId,
-          'Migration générale VALORANT'
-        );
-      }
-
-      updated++;
-
-      await new Promise(resolve => setTimeout(resolve, 300));
-
-    } catch (error) {
-      errors++;
-
-      console.error(
-        `❌ Migration impossible pour ${member.user.tag} :`,
-        error.message
-      );
-    }
-  }
-
-  if (errors === 0) {
-    await setConfigValue(migrationKey, true);
-  }
-
-  console.log(
-    `Migration VALORANT terminée : ` +
-    `${updated} membres actualisés, ` +
-    `${unchanged} déjà conformes, ` +
-    `${skipped} bots ignorés, ` +
-    `${errors} erreurs.`
-  );
-}
-
 async function migrateExistingPPPlayers(guild) {
   const migrationKey = `ppRoleMigrationV1_${guild.id}`;
 
@@ -11968,11 +12184,6 @@ try {
   console.error('❌ Migration des joueurs PP :', err);
 }
 
-try {
-  await migrateAllMembersValorant(guild);
-} catch (err) {
-  console.error('❌ Migration générale VALORANT :', err);
-}
 
 try {
   await testTmdbConnection();
@@ -12036,6 +12247,32 @@ gamesData.games = await getAllGames();
   console.error('❌ Impossible de démarrer MongoDB :', err);
   return;
 }
+
+for (const game of gamesData.games) {
+  if (game.attackers?.length || game.defenders?.length) {
+    continue;
+  }
+
+  const prep = guild.channels.cache.get(game.waitingVC);
+
+  if (!prep) continue;
+
+  game.players = [...new Set(game.players || [])]
+    .filter(id => prep.members.has(id))
+    .filter(id => isEligiblePPMember(prep.members.get(id)));
+
+  game.changeMapVotes = (game.changeMapVotes || [])
+    .filter(id => game.players.includes(id));
+
+  await saveGame(game);
+
+  scheduleRegistrationUpdate(guild, game);
+}
+ppReadyGuilds.add(guild.id);
+await dispatchPPWaitingQueue(guild).catch(error =>
+  
+  console.error('❌ Restauration file FIFO :', error)
+);
 
 try {
   const pendingClosure = await getPendingMonthlyClosure();
@@ -12126,7 +12363,7 @@ const updateBureauPresence = () => {
 
   client.user.setPresence({
     activities: [{
-      name: `${memberCount.toLocaleString('fr-FR')} membres du Bureau`,
+      name: `${memberCount.toLocaleString('fr-FR')} citoyens enregistrés`,
       type: 1,
       url: 'https://www.twitch.tv/jegouzao'
     }],
@@ -12856,10 +13093,13 @@ function buildAnnounceContainer({
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## ${EMOJIS.ORGANIZER} <#${waitingVCId}> \`${code}\` ${mapName || ''}\n` +
-            `-# Partie organisée par **${organisateur}** — <@&${ROLE_NOTIF_PP}>\n` +
-            `-# \`${remaining}\` place${remaining > 1 ? 's' : ''} restante${remaining > 1 ? 's' : ''}\n` +
-            `-# \`${votes}/${needed}\` votes pour changer la map ${mapName}`
+            `## ${EMOJIS.ORGANIZER} MATCHMAKING · ${mapName || ''}\n` +
+`-# Partie organisée par **${organisateur}** — <@&${ROLE_NOTIF_PP}>\n` +
+`-# \`${remaining}\` place${remaining !== 1 ? 's' : ''} restante${remaining !== 1 ? 's' : ''}` +
+(remaining > 0
+  ? `, envoie un message dans <#734895135019761733> pour compléter l'effectif.`
+  : '') +
+`\n-# \`${votes}/${needed}\` votes pour changer la map ${mapName}`
           )
         )
         .setThumbnailAccessory(
@@ -18312,13 +18552,30 @@ if (!category || category.type !== ChannelType.GuildCategory) {
 }
 
       const waitingVC = await interaction.guild.channels.create({
-        name: `┃préparation`,
+        name: `┃préparation┃${valorantCode.toUpperCase()}`,
         type: 2,
         parent: category.id,
         userLimit: 10,
         permissionOverwrites: [
           { id: interaction.guild.id, deny: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.Connect] },
-          { id: verifiedRole.id, allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.Connect, PermissionsBitField.Flags.Speak] },
+          {
+  id: verifiedRole.id,
+  allow: [
+    PermissionsBitField.Flags.ViewChannel,
+    PermissionsBitField.Flags.Speak
+  ],
+  deny: [
+    PermissionsBitField.Flags.Connect
+  ]
+},
+{
+  id: client.user.id,
+  allow: [
+    PermissionsBitField.Flags.ViewChannel,
+    PermissionsBitField.Flags.Connect,
+    PermissionsBitField.Flags.MoveMembers
+  ]
+},
           ...(MOD_ROLE_ID ? [{
             id: MOD_ROLE_ID,
             allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.Connect, PermissionsBitField.Flags.MoveMembers]
@@ -18413,15 +18670,7 @@ gamesData.games.push(newGame);
 await sortValorantVoiceChannels(interaction.guild)
   .catch(console.error);
 
-// Un membre peut déjà être dans le salon : ne charger que ses occupants.
-newGame.players = [...waitingVC.members.values()]
-  .filter(member => !member.user.bot)
-  .slice(0, 10)
-  .map(member => member.id);
-
-if (newGame.players.length) {
-  await saveGame(newGame);
-}
+await dispatchPPWaitingQueue(interaction.guild);
 
 // Répondre à /pp avant la mise à jour cosmétique du container.
 await simpleEditReply(interaction, '✅ Partie créée.');
@@ -18506,6 +18755,18 @@ if (
     );
   }
 
+  if (
+  !gamesData.games.includes(game) ||
+  gameLocks[game.id] ||
+  !isEligiblePPMember(interaction.member) ||
+  isMemberInPP(interaction.user.id)
+) {
+  return simpleEditReply(
+    interaction,
+    '❌ Tu ne peux plus rejoindre cette partie en tant que spectateur.'
+  );
+}
+
 if (!game.spectators) {
   game.spectators = {};
 }
@@ -18559,80 +18820,18 @@ if (interaction.isButton()) {
 
         
 case 'join_game': {
-
-if (
-  !interaction.member.roles.cache.has(ROLE_VERIFIE) ||
-  !interaction.member.roles.cache.has(ROLE_VALORANT) ||
-  !getMemberRankKey(interaction.member)
-) {
-  return simpleReply(
-    interaction,
-    `Tu dois finaliser ton inscription VALORANT avant de participer à une PP.\n` +
-    `Rends-toi dans <#${PERSONALIZATION_CONFIG.channelId}>.`
-  );
-}
-
-  if (!game) {
-  return simpleReply(
-    interaction,
-    "❌ Cette partie n'existe plus."
-  );
-}
-if (game.attackers?.length || game.defenders?.length) {
-  return simpleReply(
-    interaction,
-    '⛔ Cette partie a déjà commencé. Inscriptions fermées.'
-  );
-}
-
-  const prepVC = interaction.guild.channels.cache.get(game.waitingVC);
-
-  if (!prepVC) {
-  return simpleReply(
-    interaction,
-    '❌ Le salon vocal de préparation est introuvable.'
-  );
-}
-
-  if (game.players.includes(interaction.user.id)) {
-  return simpleReply(
-    interaction,
-    '✅ Tu participes déjà à cette partie.'
-  );
-}
-
-  if (game.players.length >= 10) {
-  return simpleReply(
-    interaction,
-    '❌ La partie est déjà complète.'
-  );
-}
-
-  if (!interaction.member.voice?.channel) {
-  return simpleReply(
-    interaction,
-    '❌ Connecte-toi d’abord à un salon vocal du serveur.'
-  );
-}
-
-try {
-  await interaction.member.voice.setChannel(prepVC);
-} catch (err) {
-  console.error(
-    `❌ Impossible de déplacer ${interaction.user.id} :`,
-    err
-  );
+  if (!isEligiblePPMember(interaction.member)) {
+    return simpleReply(
+      interaction,
+      'Tu dois finaliser ton inscription VALORANT.'
+    );
+  }
 
   return simpleReply(
     interaction,
-    '❌ Impossible de rejoindre le vocal de préparation.'
+    `Rejoins <#${SERVER.WAITING_ROOM_ID}>.\n` +
+    'Les places sont attribuées automatiquement dans l’ordre d’arrivée.'
   );
-}
-
-return simpleReply(
-  interaction,
-  '✅ Tu as rejoint le vocal de préparation.'
-);
 }
 
         case 'change_map': {
@@ -18720,48 +18919,26 @@ const pool = maps.filter(m => m.name !== currentName);
 );
         }
 
-        case 'cancel_registration': {
-          const WAITING_ROOM_ID = SERVER.WAITING_ROOM_ID;
-          const lobbyVC = interaction.guild.channels.cache.get(WAITING_ROOM_ID);
+case 'cancel_registration': {
+  if (
+    ppDispatchLocks.has(interaction.guild.id) ||
+    gameLocks[game.id]
+  ) {
+    return simpleReply(
+      interaction,
+      '⏳ Une opération est déjà en cours. Réessaie dans quelques secondes.'
+    );
+  }
 
-          if (!lobbyVC) {
-  console.warn(
-    `⚠️ Salon d'attente introuvable lors de l'annulation de ${game.id}`
+  gameLocks[game.id] = true;
+
+try {
+  await returnPPMembersToQueue(
+    interaction.guild,
+    game
   );
-}
-          
 
-          if (game.players?.length) {
-            await Promise.all(game.players.map(async (id) => {
-              const member = interaction.guild.members.cache.get(id) || null;
-              if (member?.voice?.channel) {
-  await member.voice.setChannel(lobbyVC || null)
-    .catch(err => {
-      console.error(
-        `❌ Déplacement impossible pour ${member.id} :`,
-        err
-      );
-    });
-}
-            }));
-          }
-
-          if (game.spectators) {
-            await Promise.all(Object.keys(game.spectators).map(async (id) => {
-              const member = interaction.guild.members.cache.get(id) || null;
-              if (member?.voice?.channel) {
-  await member.voice.setChannel(lobbyVC || null)
-    .catch(err => {
-      console.error(
-        `❌ Déplacement impossible pour ${member.id} :`,
-        err
-      );
-    });
-}
-            }));
-          }
-
-          const toDelete = [
+  const toDelete = [
   game.attVC,
   game.defVC,
   game.waitingVC,
@@ -18770,18 +18947,32 @@ const pool = maps.filter(m => m.name !== currentName);
     : null
 ].filter(Boolean);
 
-          await Promise.all(toDelete.map(async (id) => {
-            const ch = interaction.guild.channels.cache.get(id);
-            if (ch) await ch.delete().catch(() => {});
-          }));
+for (const id of toDelete) {
+  const ch = interaction.guild.channels.cache.get(id);
 
+  if (!ch || id === SERVER.WAITING_ROOM_ID) continue;
+
+  if (ch.isVoiceBased() && ch.members.size > 0) {
+    console.warn(`⚠️ Vocal ${id} conservé : encore occupé.`);
+    continue;
+  }
+
+  if (
+    ch.type === ChannelType.GuildCategory &&
+    interaction.guild.channels.cache.some(
+      channel => channel.parentId === ch.id
+    )
+  ) continue;
+
+  await ch.delete().catch(console.error);
+}
           const registrationMsg = await interaction.channel.messages.fetch(game.messageId || game.id).catch(() => null);
           if (registrationMsg?.deletable) {
             registrationMsg.delete().catch(() => {});
           }
 
           gamesData.games = gamesData.games.filter(g => g.id !== game.id);
-          await deleteGame(game.id);
+         await deleteGame(game.id);
 
           try {
   if (!interaction.replied && !interaction.deferred) {
@@ -18803,59 +18994,89 @@ const pool = maps.filter(m => m.name !== currentName);
   }
 } catch {}
 
-          if (gameLocks[game.id]) delete gameLocks[game.id];
-          break;
-        }
+    break;
 
-        case 'start': {
-          if (!game) {
+  } finally {
+    delete gameLocks[game.id];
+
+    dispatchPPWaitingQueue(interaction.guild)
+      .catch(console.error);
+  }
+}
+
+case 'start': {
+  if (ppDispatchLocks.has(interaction.guild.id)) {
+    return simpleReply(
+      interaction,
+      '⏳ Des joueurs sont en cours de transfert. Réessaie dans quelques secondes.'
+    );
+  }
+
+  if (game && gameLocks[game.id]) {
+    return simpleReply(
+      interaction,
+      '⏳ Une opération est déjà en cours.'
+    );
+  }
+
+  if (game) gameLocks[game.id] = true;
+
+  try {
+
+
+    if (!game) {
   return simpleReply(
     interaction,
-    "❌ Cette partie n'existe plus."
+    '❌ Cette partie est introuvable.'
   );
 }
 
 if (game.attackers?.length || game.defenders?.length) {
   return simpleReply(
     interaction,
-    '⛔ Les équipes de cette partie ont déjà été créées.'
+    '❌ Cette partie est déjà lancée.'
   );
 }
 
-          if (game.attackers?.length || game.defenders?.length) {
+const currentPreparation =
+  interaction.guild.channels.cache.get(game.waitingVC);
+
+if (!currentPreparation) {
   return simpleReply(
     interaction,
-    '⛔ Cette partie a déjà été lancée.'
-  );
-}
-  await simpleReply(
-    interaction,
-    '⏳ Lancement de la partie...'
-  );
-
-          const verifiedRole =
-  interaction.guild.roles.cache.get(ROLE_VALORANT);
-          if (!verifiedRole) {
-  return simpleEditReply(
-    interaction,
-    '⚠️ Rôle Section VALORANT introuvable.'
+    '❌ Le salon de préparation est introuvable.'
   );
 }
 
-          if (!TEST_MODE && game.players.length !== 10) {
-  return simpleEditReply(
+game.players = [...new Set(game.players || [])]
+  .filter(id => currentPreparation.members.has(id))
+  .filter(id =>
+    isEligiblePPMember(
+      currentPreparation.members.get(id)
+    )
+  );
+
+game.changeMapVotes = (game.changeMapVotes || [])
+  .filter(id => game.players.includes(id));
+
+if (
+  (!TEST_MODE && game.players.length !== 10) ||
+  (TEST_MODE && game.players.length < 1)
+) {
+  saveGameDebounced(game);
+
+  scheduleRegistrationUpdate(
+    interaction.guild,
+    game
+  );
+
+  return simpleReply(
     interaction,
-    `❌ La partie doit obligatoirement être lancée en **5v5**\n` +
-`Actuellement : **${game.players.length}/10 joueurs**`
+    `❌ Nombre de joueurs insuffisant : **${game.players.length}/10**.`
   );
 }
 
-if (TEST_MODE && game.players.length < 1) {
-  return simpleEditReply(
-    interaction,
-    '❌ Il faut au moins 1 joueur pour lancer le test.'
-  );
-}
+
 
           const registrationMsg = await interaction.channel.messages.fetch(game.messageId || game.id).catch(() => null);
           if (registrationMsg?.deletable) {
@@ -19088,33 +19309,38 @@ if (!category || category.type !== ChannelType.GuildCategory) {
             membersToMove.set(p.id, defVC);
           }
 
-          if (game.spectators) {
-            for (const [id, choice] of Object.entries(game.spectators)) {
-              if (!membersToMove.has(id)) {
-                membersToMove.set(
-                  id,
-                  choice === 'attack' ? attVC : defVC
-                );
-              }
-            }
-          }
+
 
           // Déplacement séquentiel : vérifie le salon réel et retente une fois
           // en cas d'échec Discord, sans modifier les équipes calculées.
-          async function movePPMember(member, destination) {
-            if (!member?.voice?.channelId || !destination) return false;
-            for (let attempt = 0; attempt < 2; attempt++) {
-              try {
-                if (member.voice.channelId === destination.id) return true;
-                await member.voice.setChannel(destination, 'Répartition vocale PP');
-                const refreshed = await interaction.guild.members.fetch({ user: member.id, force: true });
-                if (refreshed.voice.channelId === destination.id) return true;
-              } catch (err) {
-                if (attempt === 1) console.error(`❌ Déplacement vocal PP ${member.id} :`, err);
-              }
-            }
-            return false;
-          }
+async function movePPMember(member, destination) {
+  if (!member?.voice?.channelId || !destination) return false;
+
+  for (let attempt = 0; attempt < 2; attempt++) {
+    try {
+      if (member.voice.channelId === destination.id) return true;
+
+      if (member.voice.channelId !== game.waitingVC) return false;
+
+      await member.voice.setChannel(
+        destination,
+        'Répartition vocale PP'
+      );
+
+      return true;
+
+    } catch (err) {
+      if (attempt === 1) {
+        console.error(
+          `❌ Déplacement vocal PP ${member.id} :`,
+          err
+        );
+      }
+    }
+  }
+
+  return false;
+}
 
           for (const [id, destination] of membersToMove) {
             try {
@@ -19314,8 +19540,15 @@ await simpleEditReply(
 );
 
 
-          break;
-        }
+    break;
+
+  } finally {
+    if (game) delete gameLocks[game.id];
+
+    dispatchPPWaitingQueue(interaction.guild)
+      .catch(console.error);
+  }
+}
 
         case 'spectate': {
 
@@ -19336,10 +19569,10 @@ if (
   );
 }
 
-  if (game.players.includes(interaction.user.id)) {
+  if (isMemberInPP(interaction.user.id)) {
   return simpleReply(
     interaction,
-    '❌ Tu es déjà inscrit à la partie.'
+    '❌ Tu participes déjà à une partie personnalisée.'
   );
 }
 
@@ -19422,73 +19655,16 @@ if (
   return;
 }
 
-const membersToMove = new Map();
 
-if (attChannel) {
-  for (
-    const [id, member]
-    of attChannel.members
-  ) {
-    membersToMove.set(
-      id,
-      member
-    );
-  }
-}
-
-if (defChannel) {
-  for (
-    const [id, member]
-    of defChannel.members
-  ) {
-    membersToMove.set(
-      id,
-      member
-    );
-  }
-}
-
-// Déplacements progressifs pour éviter les rafales
-// de requêtes Discord et vérifier chaque transfert.
-for (const member of membersToMove.values()) {
-  try {
-    if (
-      member.voice.channelId === game.attVC ||
-      member.voice.channelId === game.defVC
-    ) {
-      if (waitingVC) await member.voice.setChannel(waitingVC);
-    }
-  } catch (err) {
-    console.error(
-      `❌ Déplacement vocal impossible pour ${member.id} :`,
-      err
-    );
-  }
-}
-
-// Deuxième passage : récupère les membres encore présents,
-// y compris les spectateurs non répertoriés.
-for (const channelId of [game.attVC, game.defVC, game.waitingVC]) {
-  const channel =
-    interaction.guild.channels.cache.get(channelId);
-
-  if (!channel) continue;
-
-  for (const member of channel.members.values()) {
-    try {
-      if (waitingVC) await member.voice.setChannel(waitingVC);
-    } catch (err) {
-      console.error(
-        `❌ Membre resté dans ${channelId} : ${member.id}`,
-        err
-      );
-    }
-  }
-}
 
    
 
 if (interaction.customId === 'cancel_game') {
+
+  await returnPPMembersToQueue(
+  interaction.guild,
+  game
+);
   // Annulation toujours possible, même en mode test avec un seul joueur.
   // Nettoie également le salon de préparation s'il existe encore.
   for (const id of [game.attVC, game.defVC, game.waitingVC]) {
@@ -19524,6 +19700,8 @@ if (interaction.customId === 'cancel_game') {
   );
 
   await deleteGame(game.id);
+  dispatchPPWaitingQueue(interaction.guild)
+  .catch(console.error);
 
 if (game.manageMessageId) {
   const manageMsg = await interaction.channel.messages.fetch(game.manageMessageId).catch(() => null);
@@ -19605,6 +19783,11 @@ if (!isTestGame) {
 
 if (!isTestGame) await updateleaderboardEmbed().catch(err =>
   console.error('Erreur update leaderboard après partie :', err)
+);
+
+await returnPPMembersToQueue(
+  interaction.guild,
+  game
 );
 
 // Supprime les vocaux Attaquants / Défenseurs puis la catégorie
@@ -19733,6 +19916,8 @@ gamesData.games = gamesData.games.filter(
 );
 
 await deleteGame(game.id);
+dispatchPPWaitingQueue(interaction.guild)
+  .catch(console.error);
 await setConfigValue(`ppTest_${game.id}`, false);
           } finally {
             delete gameLocks[game.id];
@@ -20103,7 +20288,23 @@ return simpleEditReply(
 
 client.on('voiceStateUpdate', async (oldState, newState) => {
   const guild = newState.guild || oldState.guild;
-  if (!guild) return;
+if (
+  oldState.channelId !== newState.channelId &&
+  (
+    oldState.channelId === SERVER.WAITING_ROOM_ID ||
+    newState.channelId === SERVER.WAITING_ROOM_ID
+  )
+) {
+  recordPPWaitingEvent(
+    guild,
+    newState.id,
+    newState.channelId === SERVER.WAITING_ROOM_ID
+  );
+
+  dispatchPPWaitingQueue(guild).catch(error =>
+    console.error('❌ Erreur file FIFO :', error)
+  );
+}
 
   // Empêche un joueur de rejoindre le vocal adverse.
   if (
@@ -20140,9 +20341,13 @@ const forbidden =
   (!isAttacker && !isDefender && !isSpectator);
 
       if (forbidden) {
-        const ownVC = guild.channels.cache.get(
-          isAttacker ? game.attVC : game.defVC
-        );
+const ownVC = guild.channels.cache.get(
+  isAttacker
+    ? game.attVC
+    : isDefender
+      ? game.defVC
+      : SERVER.WAITING_ROOM_ID
+);
 
         await newState.member.voice
           .setChannel(ownVC || null)
@@ -20185,45 +20390,88 @@ if (
   );
 }
 
-  const affectedGame = gamesData.games.find(game =>
-    game.waitingVC === newState.channelId || game.waitingVC === oldState.channelId
+  if (oldState.channelId !== newState.channelId) {
+
+    const previousGame = gamesData.games.find(
+      game => game.waitingVC === oldState.channelId
+    );
+
+    const nextGame = gamesData.games.find(
+      game => game.waitingVC === newState.channelId
+    );
+
+    if (
+      previousGame &&
+      !previousGame.attackers?.length &&
+      !previousGame.defenders?.length &&
+      !gameLocks[previousGame.id]
+    ) {
+      previousGame.players = previousGame.players.filter(
+        id => id !== oldState.id
+      );
+
+      previousGame.changeMapVotes = (
+        previousGame.changeMapVotes || []
+      ).filter(id => id !== oldState.id);
+
+      saveGameDebounced(previousGame);
+      scheduleRegistrationUpdate(guild, previousGame);
+    }
+
+    if (nextGame) {
+      const member = newState.member;
+
+      const alreadyRegisteredElsewhere =
+        gamesData.games.some(game =>
+          game.id !== nextGame.id &&
+          (
+            game.players?.includes(member.id) ||
+            game.attackers?.some(p => p.id === member.id) ||
+            game.defenders?.some(p => p.id === member.id) ||
+            Object.prototype.hasOwnProperty.call(
+              game.spectators || {},
+              member.id
+            )
+          )
+        );
+
+const authorizedTransfer =
+  ppPendingTransfers.get(
+    getPPTransferKey(guild, member.id)
+  ) === nextGame.id;
+
+const forbidden =
+  !isEligiblePPMember(member) ||
+  alreadyRegisteredElsewhere ||
+  nextGame.attackers?.length ||
+  nextGame.defenders?.length ||
+  gameLocks[nextGame.id] ||
+  !authorizedTransfer ||
+  (
+    !nextGame.players.includes(member.id) &&
+    nextGame.players.length >= 10
   );
 
-  if (affectedGame) {
-    if (newState.channelId === affectedGame.waitingVC) {
+      if (forbidden) {
+        const lobby = guild.channels.cache.get(
+          SERVER.WAITING_ROOM_ID
+        );
 
-if (
-  !newState.member.roles.cache.has(ROLE_VERIFIE) ||
-  !newState.member.roles.cache.has(ROLE_VALORANT) ||
-  !getMemberRankKey(newState.member)
-) {
-        await newState.member.voice.disconnect().catch(console.error);
+        await member.voice.setChannel(lobby || null)
+          .catch(console.error);
 
         return;
       }
-      if (!affectedGame.players.includes(newState.member.id)) {
-        if (affectedGame.players.length >= 10) {
-          await newState.member.voice.disconnect().catch(() => {});
-          return;
-        }
 
-        affectedGame.players.push(newState.member.id);
-        saveGameDebounced(affectedGame);
-        scheduleRegistrationUpdate(guild, affectedGame);
+      if (!nextGame.players.includes(member.id)) {
+        nextGame.players.push(member.id);
+        saveGameDebounced(nextGame);
+        scheduleRegistrationUpdate(guild, nextGame);
       }
     }
 
-    if (oldState.channelId === affectedGame.waitingVC && oldState.channelId !== newState.channelId) {
-      affectedGame.players = affectedGame.players.filter(
-  id => id !== oldState.member.id
-);
-
-affectedGame.changeMapVotes = (
-  affectedGame.changeMapVotes || []
-).filter(id => id !== oldState.member.id);
-
-saveGameDebounced(affectedGame);
-scheduleRegistrationUpdate(guild, affectedGame);
+    if (previousGame || nextGame) {
+      dispatchPPWaitingQueue(guild).catch(console.error);
     }
   }
 
