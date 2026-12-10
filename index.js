@@ -13140,7 +13140,7 @@ function buildAnnounceContainer({
 `-# Partie organisée par **${organisateur}** — <@&${ROLE_NOTIF_PP}>\n` +
 `-# \`${remaining}\` place${remaining !== 1 ? 's' : ''} restante${remaining !== 1 ? 's' : ''}` +
 (remaining > 0
-  ? `, envoie un message dans <#734895135019761733> pour compléter l'effectif.`
+  ? ` · Recrute dans <#734895135019761733>`
   : '') +
 `\n-# \`${votes}/${needed}\` votes pour changer la map ${mapName}`
           )
@@ -18605,9 +18605,7 @@ if (!category || category.type !== ChannelType.GuildCategory) {
   id: verifiedRole.id,
   allow: [
     PermissionsBitField.Flags.ViewChannel,
-    PermissionsBitField.Flags.Speak
-  ],
-  deny: [
+    PermissionsBitField.Flags.Speak,
     PermissionsBitField.Flags.Connect
   ]
 },
@@ -20483,13 +20481,25 @@ const authorizedTransfer =
     getPPTransferKey(guild, member.id)
   ) === nextGame.id;
 
+const lobby = guild.channels.cache.get(
+  SERVER.WAITING_ROOM_ID
+);
+
+const waitingPlayers = lobby
+  ? [...lobby.members.values()].some(player =>
+      player.id !== member.id &&
+      isEligiblePPMember(player) &&
+      !isMemberInPP(player.id)
+    )
+  : false;
+
 const forbidden =
   !isEligiblePPMember(member) ||
   alreadyRegisteredElsewhere ||
   nextGame.attackers?.length ||
   nextGame.defenders?.length ||
   gameLocks[nextGame.id] ||
-  !authorizedTransfer ||
+  (!authorizedTransfer && waitingPlayers) ||
   (
     !nextGame.players.includes(member.id) &&
     nextGame.players.length >= 10
