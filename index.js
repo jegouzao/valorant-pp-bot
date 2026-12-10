@@ -1061,7 +1061,22 @@ async function dispatchPPWaitingQueue(guild) {
 
         const id = queue.find(userId => {
           const member = lobby.members.get(userId);
-
+console.log('[FIFO DIAGNOSTIC]', {
+  joueur: member?.user?.username,
+  approuve: member?.roles.cache.has(ROLE_VERIFIE),
+  valorant: member?.roles.cache.has(ROLE_VALORANT),
+  rang: member ? getMemberRankKey(member) : null,
+  dejaInscrit: isMemberInPP(userId),
+  transfertEnCours: ppPendingTransfers.has(
+    getPPTransferKey(guild, userId)
+  ),
+  parties: gamesData.games.filter(g =>
+    g.players?.includes(userId) ||
+    g.attackers?.some(p => p.id === userId) ||
+    g.defenders?.some(p => p.id === userId) ||
+    Object.prototype.hasOwnProperty.call(g.spectators || {}, userId)
+  ).map(g => g.id)
+});
           return (
             isEligiblePPMember(member) &&
             !isMemberInPP(userId) &&
