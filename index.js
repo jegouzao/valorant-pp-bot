@@ -11804,6 +11804,96 @@ const allSent =
 }
 }
 
+async function migrateAllMembersValorant(guild) {
+  const migrationKey = `allMembersValorantV1_${guild.id}`;
+
+  if (await getConfigValue(migrationKey, false)) return;
+
+  const defaultRoles = [
+    ROLE_VERIFIE,
+    ROLE_VALORANT,
+    ROLE_NOTIF_PP
+  ];
+
+  const rankRoleIds = Object.values(RANK_ROLES);
+
+  await guild.roles.fetch();
+
+  for (const roleId of [...defaultRoles, RANK_ROLES.Platinum3]) {
+    const role = guild.roles.cache.get(roleId);
+
+    if (!role || !role.editable) {
+      throw new Error(`Rôle inaccessible : ${roleId}`);
+    }
+  }
+
+  const members = await guild.members.fetch();
+
+  let updated = 0;
+  let unchanged = 0;
+  let skipped = 0;
+  let errors = 0;
+
+  console.log('🔄 Migration générale VALORANT en cours...');
+
+  for (const member of members.values()) {
+    if (member.user.bot) {
+      skipped++;
+      continue;
+    }
+
+    try {
+      const rolesToAdd = defaultRoles.filter(
+        roleId => !member.roles.cache.has(roleId)
+      );
+
+      const hasRank = rankRoleIds.some(
+        roleId => member.roles.cache.has(roleId)
+      );
+
+      if (!hasRank) {
+        rolesToAdd.push(RANK_ROLES.Platinum3);
+      }
+
+      if (!rolesToAdd.length) {
+        unchanged++;
+        continue;
+      }
+
+      for (const roleId of rolesToAdd) {
+        await member.roles.add(
+          roleId,
+          'Migration générale VALORANT'
+        );
+      }
+
+      updated++;
+
+      await new Promise(resolve => setTimeout(resolve, 300));
+
+    } catch (error) {
+      errors++;
+
+      console.error(
+        `❌ Migration impossible pour ${member.user.tag} :`,
+        error.message
+      );
+    }
+  }
+
+  if (errors === 0) {
+    await setConfigValue(migrationKey, true);
+  }
+
+  console.log(
+    `Migration VALORANT terminée : ` +
+    `${updated} membres actualisés, ` +
+    `${unchanged} déjà conformes, ` +
+    `${skipped} bots ignorés, ` +
+    `${errors} erreurs.`
+  );
+}
+
 async function migrateExistingPPPlayers(guild) {
   const migrationKey = `ppRoleMigrationV1_${guild.id}`;
 
@@ -11876,6 +11966,12 @@ try {
   await migrateExistingPPPlayers(guild);
 } catch (err) {
   console.error('❌ Migration des joueurs PP :', err);
+}
+
+try {
+  await migrateAllMembersValorant(guild);
+} catch (err) {
+  console.error('❌ Migration générale VALORANT :', err);
 }
 
 try {
