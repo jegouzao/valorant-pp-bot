@@ -12046,7 +12046,7 @@ const updateBureauPresence = () => {
 
 updateBureauPresence();
 
-setInterval(updateBureauPresence, 20 * 1000);
+setInterval(updateBureauPresence, 1000);
   console.log(`${colors.magenta}✅ Statut du bot défini${colors.reset}`);
 
   try {
