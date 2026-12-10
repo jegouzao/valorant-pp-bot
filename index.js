@@ -13136,13 +13136,13 @@ function buildAnnounceContainer({
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## ${EMOJIS.ORGANIZER} MATCHMAKING · ${mapName || ''}\n` +
-`-# Partie organisée par **${organisateur}** — <@&${ROLE_NOTIF_PP}>\n` +
+`## ${EMOJIS.ORGANIZER} MATCHMAKING · ${mapName || ''}\n` +
+`-# Partie organisée par **${organisateur}** - <@&${ROLE_NOTIF_PP}>\n` +
 `-# \`${remaining}\` place${remaining !== 1 ? 's' : ''} restante${remaining !== 1 ? 's' : ''}` +
 (remaining > 0
-  ? ` · Recrute dans <#734895135019761733>`
+  ? ` - Recrute dans <#734895135019761733>`
   : '') +
-`\n-# \`${votes}/${needed}\` votes pour changer la map ${mapName}`
+`\n-# \`${votes}/${needed}\` votes pour changer la map`
           )
         )
         .setThumbnailAccessory(
@@ -13475,10 +13475,10 @@ function buildInGameContainer({
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## <a:status_red:1579535958875836496> EN COURS\n` +
-            `-# Partie personnalisée lancée par **${footerText}** sur ${mapName}\n` +
-            `-# <t:${timestamp}:f>\n` +
-            `-# Placez-vous dans la bonne équipe sur le jeu !`
+            `## <a:status_red:1579535958875836496> EN COURS · ${mapName}\n` +
+`-# Partie lancée par **${footerText}**\n` +
+`-# Placez-vous dans la bonne équipe sur le jeu !\n` +
+`-# <t:${timestamp}:D> à <t:${timestamp}:t>`
           )
         )
         .setThumbnailAccessory(
@@ -13566,9 +13566,12 @@ const formatPlayers = (players, teamEmoji, small = false) =>
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## ${EMOJIS.ORGANIZER} RÉSULTATS\n` +
-            `-# Partie personnalisée validée par **${validatedBy}** le <t:${timestamp}:D> sur ${mapName}\n` +
-(duration !== null ? `-# Durée de la partie : ${duration} min` : '')
+            `## ${EMOJIS.ORGANIZER} RÉSULTATS · ${mapName}\n` +
+`-# Partie validée par **${validatedBy}**\n` +
+(duration !== null
+  ? `-# Durée de la partie : ${duration} min\n`
+  : '') +
+`-# <t:${timestamp}:D> à <t:${timestamp}:t>`
           )
         )
         .setThumbnailAccessory(
@@ -19509,7 +19512,7 @@ const sortTeamByRank = (team, teamEmoji) => {
 
   return data.map(p =>
     `${teamEmoji} ${p.rankEmoji || ''} <@${p.id}>` +
-    (p.annotation ? ` · *${p.annotation}*` : '')
+    (p.annotation ? ` - *${p.annotation}*` : '')
   ).join('\n') || 'Aucun';
 };
 
