@@ -12022,8 +12022,31 @@ if (initialVanityUses !== null) {
   console.log(`${colors.blue}✅ Connecté sur le serveur: ${colors.bright}${guild.name}${colors.reset}`);
   console.log(`${colors.blue}✅ ${colors.bright}${guild.memberCount}${colors.reset}${colors.blue} membres${colors.reset}`);
 
+  let lastMemberCount = null;
+
+const updateBureauPresence = () => {
+  const guild = client.guilds.cache.get(process.env.GUILD_ID);
+  if (!guild) return;
+
+  const memberCount = guild.memberCount;
+
+  if (memberCount === lastMemberCount) return;
+
   client.user.setPresence({
-    activities: [{ name: 'by @jegouzão', type: 1, url: 'https://www.twitch.tv/jegouzao' }],
+    activities: [{
+      name: `${memberCount.toLocaleString('fr-FR')} membres du Bureau`,
+      type: 1,
+      url: 'https://www.twitch.tv/jegouzao'
+    }],
+    status: 'online'
+  });
+
+  lastMemberCount = memberCount;
+};
+
+updateBureauPresence();
+
+setInterval(updateBureauPresence, 20 * 1000);
     status: 'online'
   });
   console.log(`${colors.magenta}✅ Statut du bot défini${colors.reset}`);
