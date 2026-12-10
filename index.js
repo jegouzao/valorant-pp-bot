@@ -512,7 +512,6 @@ await registrationMsg.edit(editPayload);
 const {
   COMMUNITY_CATEGORY_ID,
   ROLE_VERIFIE,
-  ROLE_JOUEUR_PP,
   ROLE_VALORANT
 } = SERVER;
 
@@ -11810,7 +11809,7 @@ async function migrateExistingPPPlayers(guild) {
 
   if (await getConfigValue(migrationKey, false)) return;
 
-  const role = await guild.roles.fetch(ROLE_JOUEUR_PP);
+  const role = await guild.roles.fetch(ROLE_VALORANT);
 
   if (!role) {
     throw new Error('Rôle Joueur PP introuvable.');
@@ -11829,14 +11828,11 @@ async function migrateExistingPPPlayers(guild) {
 if (!member.roles.cache.has(ROLE_VERIFIE)) continue;
 if (!riotUser.pseudo?.trim()) continue;
     if (!getMemberRankKey(member)) continue;
-    if (
-  member.roles.cache.has(ROLE_JOUEUR_PP) &&
-  member.roles.cache.has(ROLE_VALORANT)
-) continue;
+if (member.roles.cache.has(ROLE_VALORANT)) continue;
 
     try {
    await member.roles.add(
-  [ROLE_JOUEUR_PP, ROLE_VALORANT],
+  ROLE_VALORANT,
   'Migration des anciens joueurs VALORANT'
 );
 
@@ -14089,7 +14085,7 @@ if (
 
       if (
         selectedRoleIds.includes(ROLE_VALORANT) &&
-        !member.roles.cache.has(ROLE_JOUEUR_PP)
+        !Boolean(getMemberRankKey(member))
       ) {
         return interaction.editReply({
           components: [
@@ -14115,7 +14111,7 @@ if (
     if (isRankSelection) {
       if (
         !session.selectedRoleIds.includes(ROLE_VALORANT) ||
-        member.roles.cache.has(ROLE_JOUEUR_PP)
+        Boolean(getMemberRankKey(member))
       ) {
         return reply('❌ Cette étape est indisponible.');
       }
@@ -14140,7 +14136,7 @@ if (
 
     const needsPPRegistration =
       session.selectedRoleIds.includes(ROLE_VALORANT) &&
-      !member.roles.cache.has(ROLE_JOUEUR_PP);
+      !Boolean(getMemberRankKey(member));
 
     if (interaction.isModalSubmit()) {
       rank = interaction.customId.replace(
@@ -14199,7 +14195,7 @@ if (
 
     if (needsPPRegistration) {
       rolesToAdd.add(RANK_ROLES[rank]);
-      rolesToAdd.add(ROLE_JOUEUR_PP);
+      rolesToAdd.add(ROLE_NOTIF_PP);
 
       for (const roleId of Object.values(RANK_ROLES)) {
         if (
@@ -18471,7 +18467,7 @@ case 'join_game': {
 if (
   !interaction.member.roles.cache.has(ROLE_VERIFIE) ||
   !interaction.member.roles.cache.has(ROLE_VALORANT) ||
-  !interaction.member.roles.cache.has(ROLE_JOUEUR_PP)
+  !getMemberRankKey(interaction.member)
 ) {
   return simpleReply(
     interaction,
@@ -18742,11 +18738,11 @@ if (game.attackers?.length || game.defenders?.length) {
   );
 
           const verifiedRole =
-  interaction.guild.roles.cache.get(ROLE_JOUEUR_PP);
+  interaction.guild.roles.cache.get(ROLE_VALORANT);
           if (!verifiedRole) {
   return simpleEditReply(
     interaction,
-    '⚠️ Rôle Joueur PP introuvable.'
+    '⚠️ Rôle Section VALORANT introuvable.'
   );
 }
 
@@ -19236,7 +19232,7 @@ await simpleEditReply(
 if (
   !interaction.member.roles.cache.has(ROLE_VERIFIE) ||
   !interaction.member.roles.cache.has(ROLE_VALORANT) ||
-  !interaction.member.roles.cache.has(ROLE_JOUEUR_PP)
+  !getMemberRankKey(interaction.member)
 ) {
   return simpleReply(
     interaction,
@@ -20100,10 +20096,10 @@ if (
   if (affectedGame) {
     if (newState.channelId === affectedGame.waitingVC) {
 
-            if (
+if (
   !newState.member.roles.cache.has(ROLE_VERIFIE) ||
   !newState.member.roles.cache.has(ROLE_VALORANT) ||
-  !newState.member.roles.cache.has(ROLE_JOUEUR_PP)
+  !getMemberRankKey(newState.member)
 ) {
         await newState.member.voice.disconnect().catch(console.error);
 
