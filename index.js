@@ -12256,7 +12256,35 @@ await cleanupOldWatchManagementPanels();
 startWatchScheduler();
 
 
-gamesData.games = await getAllGames();
+const storedGames = await getAllGames();
+
+await guild.channels.fetch();
+
+gamesData.games = storedGames.filter(game => {
+  const channelIds = [
+    game.waitingVC,
+    game.attVC,
+    game.defVC
+  ].filter(Boolean);
+
+  return channelIds.some(id => {
+    const channel = guild.channels.cache.get(id);
+
+    return (
+      channel &&
+      channel.isVoiceBased() &&
+      channel.id !== SERVER.WAITING_ROOM_ID
+    );
+  });
+});
+
+console.log(
+  `[PP] ${storedGames.length - gamesData.games.length} anciennes parties ignorées.`
+);
+
+console.log(
+  `[PP] ${gamesData.games.length} parties actives restaurées.`
+);
   console.log(`✅ ${gamesData.games.length} parties chargées depuis MongoDB`);
 } catch (err) {
   console.error('❌ Impossible de démarrer MongoDB :', err);
