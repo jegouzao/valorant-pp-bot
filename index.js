@@ -424,7 +424,7 @@ async function buildPlayerList(guild, playerIds) {
 
 return list.map(p =>
   `-# ${p.emoji} ${p.mention}` +
-  (p.annotation ? ` · *${p.annotation}*` : '')
+  (p.annotation ? ` - *${p.annotation}*` : '')
 ).join('\n');
 }
 
@@ -708,7 +708,7 @@ const mediaTitle =
 
       .addTextDisplayComponents(
         new TextDisplayBuilder().setContent(
-          `-# ${EMOJIS.CLIP} ${mediaTitle} DE <@${clip.authorId}>\n`
+          `-# **${EMOJIS.CLIP} ${mediaTitle} DE <@${clip.authorId}>**\n`
         )
       )
 
@@ -13157,7 +13157,7 @@ const formatPlayers = (players, teamEmoji, small = false) =>
   players.map(player => {
     const line =
       `${player.rankEmoji || ''} <@${player.id}>` +
-      (player.annotation ? ` · *${player.annotation}*` : '') +
+      (player.annotation ? ` - *${player.annotation}*` : '') +
       `${player.rrDisplay || ''}`;
 
     return small ? `-# ${line}` : line;
