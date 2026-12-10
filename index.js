@@ -12047,8 +12047,6 @@ const updateBureauPresence = () => {
 updateBureauPresence();
 
 setInterval(updateBureauPresence, 20 * 1000);
-    status: 'online'
-  });
   console.log(`${colors.magenta}✅ Statut du bot défini${colors.reset}`);
 
   try {
