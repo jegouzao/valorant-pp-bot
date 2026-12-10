@@ -423,7 +423,7 @@ async function buildPlayerList(guild, playerIds) {
   list.sort((a, b) => a.rankValue - b.rankValue);
 
 return list.map(p =>
-  `- ${p.emoji} ${p.mention}` +
+  `-# ${p.emoji} ${p.mention}` +
   (p.annotation ? ` · *${p.annotation}*` : '')
 ).join('\n');
 }
@@ -13157,9 +13157,10 @@ const formatPlayers = (players, teamEmoji, small = false) =>
   players.map(player => {
     const line =
       `${player.rankEmoji || ''} <@${player.id}>` +
+      (player.annotation ? ` · *${player.annotation}*` : '') +
       `${player.rrDisplay || ''}`;
 
-    return small ? `-# ${line}` : `### ${line}`;
+    return small ? `-# ${line}` : line;
   }).join('\n') || '-# Aucun';
 
   return new ContainerBuilder()
@@ -13170,8 +13171,7 @@ const formatPlayers = (players, teamEmoji, small = false) =>
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
             `## ${EMOJIS.ORGANIZER} RÉSULTATS\n` +
-            `-# Partie personnalisée validée par **${validatedBy}** sur ${mapName}\n` +
-            `-# <t:${timestamp}:f>\n` +
+            `-# Partie personnalisée validée par **${validatedBy}** le <t:${timestamp}:D> sur ${mapName}\n` +
 (duration !== null ? `-# Durée de la partie : ${duration} min` : '')
           )
         )
@@ -13194,6 +13194,12 @@ const formatPlayers = (players, teamEmoji, small = false) =>
       !attackWon
     )
   )
+)
+
+.addSeparatorComponents(
+  new SeparatorBuilder()
+    .setDivider(true)
+    .setSpacing(SeparatorSpacingSize.Small)
 )
 
 .addTextDisplayComponents(
@@ -19458,6 +19464,17 @@ if (isTestGame) {
   matchRR[playerId] = delta;
 }
 
+let resultAnnotations = new Map();
+
+try {
+  resultAnnotations = await getPPPlayerAnnotations(
+    interaction.guild,
+    allPlayers
+  );
+} catch (error) {
+  console.error('Erreur annotations résultats PP :', error);
+}
+
 // Une seule opération collective pour tous les joueurs.
 if (!isTestGame) {
   const pointsApplied = await applyMatchPoints(
@@ -19543,13 +19560,14 @@ if (
 
     const rrDisplay = formatRRDeltaEmoji(matchRR[id]);
 
-    data.push({
-      id,
-      rankValue,
-      rankEmoji,
-      rrDisplay,
-      displayName: member.displayName
-    });
+data.push({
+  id,
+  rankValue,
+  rankEmoji,
+  rrDisplay,
+  annotation: resultAnnotations.get(id) || '',
+  displayName: member.displayName
+});
   }
 
   data.sort((a, b) => a.rankValue - b.rankValue);
