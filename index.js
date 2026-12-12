@@ -386,16 +386,17 @@ function scheduleRegistrationUpdate(guild, game) {
 
 
 // ===== BUILD PLAYER LIST =====
-async function buildPlayerList(guild, playerIds) {
+async function buildPlayerList(guild, playerIds, game) {
   if (!playerIds.length) return '-# ᴀᴜᴄᴜɴ';
 
   let annotations = new Map();
 
   try {
-    annotations = await getPPPlayerAnnotations(
-      guild,
-      playerIds
-    );
+annotations = await getPPPlayerAnnotations(
+  guild,
+  playerIds,
+  game
+);
   } catch (error) {
     console.error(
       'Erreur annotations préparation PP :',
@@ -435,7 +436,7 @@ async function buildPlayerList(guild, playerIds) {
 
 return list.map(p =>
   `-# ${p.emoji} ${p.mention}` +
-  (p.annotation ? ` - *${p.annotation}*` : '')
+  (p.annotation ? ` *${p.annotation}*` : '')
 ).join('\n');
 }
 
@@ -451,7 +452,11 @@ async function updateRegistrationEmbed(guild, game) {
 
     if (!registrationMsg) return;
 
-    const playersText = await buildPlayerList(guild, game.players);
+    const playersText = await buildPlayerList(
+  guild,
+  game.players,
+  game
+);
     const spectatorCount = game.spectators ? Object.keys(game.spectators).length : 0;
     const remaining = Math.max(0, 10 - (game.players.length + spectatorCount));
 
@@ -13193,7 +13198,8 @@ function getParisDayKey(date = new Date()) {
 async function getPPHistoricalStats(playerIds) {
   const now = new Date();
   const today = getParisDayKey(now);
-  const currentYear = getParisMonthKey(now).slice(0, 4);
+  const currentMonth = getParisMonthKey(now);
+  const currentYear = currentMonth.slice(0, 4);
 
   const stats = new Map(
     playerIds.map(id => [
@@ -13203,8 +13209,12 @@ async function getPPHistoricalStats(playerIds) {
         knownWins: 0,
         yearlyGames: 0,
         dailyGames: 0,
+        monthlyGames: 0,
         winStreak: 0,
-        lastPlayedAt: null
+        lastPlayedAt: null,
+        playedDays: new Set(),
+        playedMonths: new Set(),
+        monthlyDays: new Set()
       }
     ])
   );
@@ -13230,9 +13240,9 @@ async function getPPHistoricalStats(playerIds) {
 
   for (const match of history) {
     const date = new Date(match.appliedAt);
-
     const matchDay = getParisDayKey(date);
-    const matchYear = getParisMonthKey(date).slice(0, 4);
+    const matchMonth = getParisMonthKey(date);
+    const matchYear = matchMonth.slice(0, 4);
 
     const results = new Map(
       (Array.isArray(match.results) ? match.results : [])
@@ -13247,8 +13257,16 @@ async function getPPHistoricalStats(playerIds) {
       player.totalGames++;
       player.lastPlayedAt = date.getTime();
 
+      player.playedDays.add(matchDay);
+      player.playedMonths.add(matchMonth);
+
       if (matchYear === currentYear) {
         player.yearlyGames++;
+      }
+
+      if (matchMonth === currentMonth) {
+        player.monthlyGames++;
+        player.monthlyDays.add(matchDay);
       }
 
       if (matchDay === today) {
@@ -13269,188 +13287,981 @@ async function getPPHistoricalStats(playerIds) {
   return stats;
 }
 
-async function getPPPlayerAnnotations(guild, playerIds) {
-  const [points, champions, history] = await Promise.all([
+const PP_ANNOTATION_MEMORY = 10;
+const PP_ANNOTATION_EMOJIS = {
+  BOOSTER: '<:booster:1488545490189549629>',
+  SERVER_TAG: '<:server_tag:1497390943928586300>',
+  OG: '<:og:1544365215565619360>'
+};
+
+const PP_ANNOTATION_WEIGHTS = {
+  PRIORITY: 100,
+  NORMAL: 65,
+  OCCASIONAL: 30,
+  RARE: 10
+};
+
+const ppAnnotationQueues = new Map();
+
+function ppOrdinal(number) {
+  return number === 1 ? '1ʳᵉ' : `${number}ᵉ`;
+}
+
+function ppDayOffset(date, offset) {
+  const copy = new Date(date);
+  copy.setUTCDate(copy.getUTCDate() + offset);
+  return getParisDayKey(copy);
+}
+
+function ppMonthName(monthKey) {
+  const [year, month] = monthKey.split('-').map(Number);
+
+  return new Intl.DateTimeFormat('fr-FR', {
+    timeZone: 'Europe/Paris',
+    month: 'long'
+  }).format(
+    new Date(Date.UTC(year, month - 1, 15))
+  );
+}
+
+function ppWeightedSelection(candidates) {
+  const total = candidates.reduce(
+    (sum, candidate) => sum + candidate.weight,
+    0
+  );
+
+  if (!total) return null;
+
+  let random = Math.random() * total;
+
+  for (const candidate of candidates) {
+    random -= candidate.weight;
+
+    if (random < 0) {
+      return candidate;
+    }
+  }
+
+  return candidates[candidates.length - 1] || null;
+}
+
+async function getPPPlayerAnnotations(
+  guild,
+  playerIds,
+  game
+) {
+  if (!game?.id) return new Map();
+
+  const previous =
+    ppAnnotationQueues.get(guild.id) ||
+    Promise.resolve();
+
+  const operation = previous
+    .catch(() => {})
+    .then(() =>
+      generatePPPlayerAnnotations(
+        guild,
+        playerIds,
+        game
+      )
+    );
+
+  ppAnnotationQueues.set(guild.id, operation);
+
+  try {
+    return await operation;
+  } finally {
+    if (
+      ppAnnotationQueues.get(guild.id) === operation
+    ) {
+      ppAnnotationQueues.delete(guild.id);
+    }
+  }
+}
+
+async function generatePPPlayerAnnotations(
+  guild,
+  playerIds,
+  game
+) {
+  const now = new Date();
+  const monthKey = getParisMonthKey(now);
+  const yearKey = monthKey.slice(0, 4);
+  const today = getParisDayKey(now);
+
+  const ids = [...new Set(playerIds)];
+
+  const matchKey =
+    `ppAnnotations_${guild.id}_${game.id}`;
+
+  const memoryKeys = ids.map(
+    id => `ppAnnotationMemory_${guild.id}_${id}`
+  );
+
+  const [
+    points,
+    champions,
+    history,
+    storedAnnotations,
+    memoryDocs
+  ] = await Promise.all([
     getAllPoints(),
     getSeasonChampions(),
-    getPPHistoricalStats(playerIds)
+    getPPHistoricalStats(ids),
+    getConfigValue(matchKey, {}),
+    Config.find({
+      key: { $in: memoryKeys }
+    }).lean()
   ]);
+
+  const memories = new Map(
+    memoryDocs.map(doc => [
+      doc.key,
+      Array.isArray(doc.value) ? doc.value : []
+    ])
+  );
 
   const leaderboard = Object.entries(points)
     .filter(([, stats]) => stats.games > 0)
-    .sort((a, b) => b[1].rr - a[1].rr);
+    .sort((a, b) =>
+      b[1].rr - a[1].rr
+    );
 
-  const previousMonth = getPreviousMonthKey(
-    getParisMonthKey()
+  const positions = new Map(
+    leaderboard.map(([id], index) => [
+      id,
+      index + 1
+    ])
   );
 
-  const maxGames = Math.max(
-    0,
-    ...Object.values(points).map(p => p.games || 0)
+  const activityRanking = Object.entries(points)
+    .filter(([, stats]) => stats.games > 0)
+    .sort((a, b) =>
+      b[1].games - a[1].games
+    );
+
+  const members = await Promise.all(
+    ids.map(async id =>
+      guild.members.cache.get(id) ||
+      await guild.members.fetch(id).catch(() => null)
+    )
   );
+
+  const memberMap = new Map(
+    members
+      .filter(Boolean)
+      .map(member => [member.id, member])
+  );
+
+  const allMembers = [...guild.members.cache.values()]
+    .filter(member =>
+      !member.user.bot &&
+      member.joinedTimestamp
+    )
+    .sort((a, b) =>
+      a.joinedTimestamp - b.joinedTimestamp
+    );
+
+  const completeMemberCache =
+    guild.members.cache.size >= guild.memberCount;
+
+  const oldestMembers = new Map(
+    allMembers.map((member, index) => [
+      member.id,
+      index + 1
+    ])
+  );
+
+  const oldestParticipant = members
+    .filter(member => member?.joinedTimestamp)
+    .sort((a, b) =>
+      a.joinedTimestamp - b.joinedTimestamp
+    )[0]?.id;
+
+  const bestRankedParticipant =
+    leaderboard.find(([id]) => ids.includes(id))?.[0];
 
   const annotations = new Map();
 
-  const historicalMilestones = [
-    10, 25, 50, 100, 150, 200,
-    250, 500, 750, 1000, 1500, 2000
-  ];
+  const usedFamilies = new Set(
+    Object.values(storedAnnotations)
+      .map(annotation => annotation?.family)
+      .filter(Boolean)
+  );
 
-  const monthlyMilestones = [
-    10, 25, 50, 75, 100, 150, 200, 250, 500
-  ];
+  const orderedIds = [...ids].sort((a, b) => {
+    if (a === game.creatorId) return -1;
+    if (b === game.creatorId) return 1;
+    return 0;
+  });
 
-  const dailyMilestones = [
-    3, 5, 10, 15, 20
-  ];
+  for (const id of orderedIds) {
+    const member = memberMap.get(id);
 
-  for (const id of playerIds) {
-    const member =
-      guild.members.cache.get(id) ||
-      await guild.members.fetch(id).catch(() => null);
+    if (id === game.creatorId) {
+      storedAnnotations[id] = {
+        text: 'Directeur de la rencontre',
+        family: 'director',
+        category: 'organization'
+      };
+
+      annotations.set(
+        id,
+        'Directeur de la rencontre'
+      );
+
+      continue;
+    }
+
+    // Conserver l'annotation pendant toute la PP.
+    if (
+      Object.prototype.hasOwnProperty.call(
+        storedAnnotations,
+        id
+      )
+    ) {
+      annotations.set(
+        id,
+        storedAnnotations[id]?.text || ''
+      );
+
+      continue;
+    }
 
     if (!member) continue;
 
-    const stats = points[id] || {};
-    const games = stats.games || 0;
-    const wins = stats.wins || 0;
+    const candidates = [];
 
+    function add(
+      text,
+      family,
+      category,
+      weight = PP_ANNOTATION_WEIGHTS.NORMAL,
+      priority = false
+    ) {
+
+let emoji = '';
+
+if (
+  family === 'boost_advantage' ||
+  family === 'boost_seniority'
+) {
+  emoji = PP_ANNOTATION_EMOJIS.BOOSTER;
+
+} else if (
+  family === 'tag_advantage' ||
+  family === 'tag_seniority'
+) {
+  emoji = PP_ANNOTATION_EMOJIS.SERVER_TAG;
+
+} else if (
+  category === 'seniority' &&
+  member.roles.cache.has(OG_ROLE_ID)
+) {
+  emoji = PP_ANNOTATION_EMOJIS.OG;
+}
+
+candidates.push({
+  text: emoji ? `${emoji} ${text}` : text,
+  family,
+  category,
+  weight,
+  priority
+});
+
+    }
+
+    const W = PP_ANNOTATION_WEIGHTS;
+
+    const stats = points[id] || {};
     const historical = history.get(id) || {};
 
-    const totalGames = historical.totalGames || 0;
-    const yearlyGames = historical.yearlyGames || 0;
-    const dailyGames = historical.dailyGames || 0;
-    const winStreak = historical.winStreak || 0;
+    const games = stats.games || 0;
+    const wins = stats.wins || 0;
+    const rr = stats.rr || 0;
 
-    const position =
-      leaderboard.findIndex(([userId]) => userId === id) + 1;
+    const totalGames =
+      historical.totalGames || 0;
 
-    const titles = champions.filter(
-      champion => champion.userId === id
+    const dailyGames =
+      historical.dailyGames || 0;
+
+    const yearlyGames =
+      historical.yearlyGames || 0;
+
+    const winStreak =
+      historical.winStreak || 0;
+
+    const position = positions.get(id) || 0;
+
+    const titles = champions
+      .filter(champion => champion.userId === id)
+      .sort((a, b) =>
+        b.seasonKey.localeCompare(a.seasonKey)
+      );
+
+    const yearlyTitles = titles.filter(
+      title => title.seasonKey.startsWith(yearKey)
     );
 
-    const previousChampion = titles.find(
-      champion => champion.seasonKey === previousMonth
-    );
+    const joinedDays = member.joinedTimestamp
+      ? Math.floor(
+          (now.getTime() - member.joinedTimestamp) /
+          86400000
+        )
+      : null;
 
     const absenceDays = historical.lastPlayedAt
       ? Math.floor(
-          (Date.now() - historical.lastPlayedAt) /
+          (now.getTime() - historical.lastPlayedAt) /
           86400000
         )
       : 0;
 
-    let annotation = '';
-
-    // ── ÉVÉNEMENTS HISTORIQUES ──
+    // ========================================
+    // INTÉGRATION
+    // ========================================
 
     if (
-  historicalMilestones.includes(totalGames + 1)
-) {
-  annotation =
-    `${totalGames + 1}ᵉ partie enregistrée sur le serveur`;
-}
-
-else if (absenceDays >= 30 && games === 0) {
-  annotation = `De retour après ${absenceDays} jours`;
-}
-
-    // ── DISTINCTIONS COMPÉTITIVES ──
-
-    else if (previousChampion) {
-      annotation =
-        `Champion de ${previousChampion.seasonLabel}`;
-    }
-
-    else if (winStreak >= 3) {
-      annotation = `Win streak ×${winStreak}`;
-    }
-
-    else if (position >= 1 && position <= 3) {
-      annotation = `Top ${position} Leaderboard`;
-    }
-
-    else if (titles.length === 2) {
-      annotation = 'Double champion';
-    }
-
-    else if (titles.length === 3) {
-      annotation = 'Triple champion';
-    }
-
-    else if (titles.length >= 4) {
-      annotation = `${titles.length} fois champion`;
-    }
-
-    else if (games >= 5 && wins === games) {
-      annotation = 'Invaincu ce mois-ci';
-    }
-
-    // ── ACTIVITÉ MENSUELLE ET QUOTIDIENNE ──
-
-    else if (monthlyMilestones.includes(games + 1)) {
-      annotation = `${games + 1}ᵉ partie du mois`;
-    }
-
-    else if (dailyMilestones.includes(dailyGames + 1)) {
-      annotation = `${dailyGames + 1}ᵉ partie de la journée`;
-    }
-
-    else if (games >= 10 && games === maxGames) {
-      annotation = 'Joueur le plus actif du mois';
-    }
-
-    // ── AVANTAGES COMMUNAUTAIRES ──
-
-    else if (member.premiumSince) {
-      annotation = 'Avantage lié au boost du serveur';
-    }
-
-    else if (
-      member.roles.cache.has(SERVER_TAG_ROLE_ID)
+      joinedDays !== null &&
+      joinedDays < 7 &&
+      totalGames === 0 &&
+      games === 0
     ) {
-      annotation = 'Avantage lié au tag du serveur';
+      add(
+        'Nouveau membre',
+        'new_member',
+        'integration',
+        W.PRIORITY,
+        true
+      );
     }
 
-    else if (member.roles.cache.has(OG_ROLE_ID)) {
-      annotation = 'Membre historique';
+    if (totalGames === 0 && games === 0) {
+      add(
+        'Première rencontre enregistrée',
+        'first_match',
+        'integration',
+        W.PRIORITY,
+        true
+      );
     }
 
-    else if (
-      member.roles.cache.has(ORGANIZER_ROLE_ID)
+    if (games === 0) {
+      add(
+        'Première partie du mois',
+        'first_month',
+        'integration',
+        W.PRIORITY,
+        true
+      );
+    }
+
+    if (
+      totalGames > 0 &&
+      yearlyGames === 0 &&
+      games === 0
     ) {
-      annotation = 'Directeur des rencontres';
+      add(
+        "Première rencontre de l'année",
+        'first_year',
+        'integration',
+        W.PRIORITY,
+        true
+      );
     }
 
-    // ── ANCIENNETÉ ──
+    // ========================================
+    // ANCIENNETÉ
+    // ========================================
 
-    else if (games === 0) {
-  annotation = 'Première partie du mois';
-}
-
-    else if (member.joinedTimestamp) {
+    if (joinedDays !== null) {
       const years = Math.floor(
-        (Date.now() - member.joinedTimestamp) /
-        (365.25 * 86400000)
+        joinedDays / 365.25
       );
 
-      if (years >= 2) {
-        annotation = `Membre depuis plus de ${years} ans`;
-      } else if (years === 1) {
-        annotation = 'Membre depuis plus d’un an';
+      const months = Math.floor(
+        joinedDays / 30.44
+      );
+
+      if (years >= 1) {
+        add(
+          `Membre depuis ${years} an${years > 1 ? 's' : ''}`,
+          'seniority',
+          'seniority',
+          W.OCCASIONAL
+        );
+      } else if (months >= 1) {
+        add(
+          `Membre depuis ${months} mois`,
+          'seniority',
+          'seniority',
+          W.OCCASIONAL
+        );
       }
     }
 
-    // ── ANNOTATION PAR DÉFAUT ──
+    const oldestPosition =
+      oldestMembers.get(id);
 
-if (!annotation) {
-  annotation = `${games + 1}ᵉ partie du mois`;
-}
+    if (
+      completeMemberCache &&
+      oldestPosition &&
+      oldestPosition <= 10
+    ) {
+      add(
+        oldestPosition <= 5
+          ? 'Parmi les 5 plus anciens du serveur'
+          : 'Parmi les 10 plus anciens du serveur',
+        'oldest_members',
+        'seniority',
+        W.RARE
+      );
+    }
 
-    annotations.set(id, annotation);
+    if (
+      ids.length >= 5 &&
+      id === oldestParticipant
+    ) {
+      add(
+        'Plus ancien membre de la rencontre',
+        'oldest_participant',
+        'seniority',
+        W.RARE
+      );
+    }
+
+    // ========================================
+    // PARTICIPATION
+    // ========================================
+
+    if (games >= 4) {
+      add(
+        `${ppOrdinal(games + 1)} partie du mois`,
+        'monthly_games',
+        'activity',
+        W.RARE
+      );
+    }
+
+    if (dailyGames >= 2) {
+      add(
+        `${ppOrdinal(dailyGames + 1)} partie de la journée`,
+        'daily_games',
+        'activity',
+        W.OCCASIONAL
+      );
+    }
+
+    const monthlyDays =
+      historical.monthlyDays || new Set();
+
+    const daysThisMonth = new Set([
+      ...monthlyDays,
+      today
+    ]).size;
+
+    if (daysThisMonth >= 3) {
+      add(
+        `${daysThisMonth} jours de participation ce mois-ci`,
+        'monthly_days',
+        'activity'
+      );
+    }
+
+    const playedDays = new Set([
+      ...(historical.playedDays || []),
+      today
+    ]);
+
+    let dayStreak = 0;
+
+    while (
+      playedDays.has(
+        ppDayOffset(now, -dayStreak)
+      )
+    ) {
+      dayStreak++;
+    }
+
+    if (dayStreak >= 3) {
+      add(
+        `Actif depuis ${dayStreak} jours consécutifs`,
+        'day_streak',
+        'regularity'
+      );
+    }
+
+    const playedMonths = new Set([
+      ...(historical.playedMonths || []),
+      monthKey
+    ]);
+
+    let monthStreak = 0;
+    let checkedMonth = monthKey;
+
+    while (playedMonths.has(checkedMonth)) {
+      monthStreak++;
+
+      checkedMonth =
+        getPreviousMonthKey(checkedMonth);
+    }
+
+    if (monthStreak >= 2) {
+      add(
+        `${monthStreak} mois consécutifs de participation`,
+        'month_streak',
+        'regularity'
+      );
+    }
+
+    const activityPosition =
+      activityRanking.findIndex(
+        ([userId]) => userId === id
+      ) + 1;
+
+    if (games >= 10 && activityPosition === 1) {
+      add(
+        'Joueur le plus actif du mois',
+        'activity_ranking',
+        'activity'
+      );
+    } else if (
+      games >= 10 &&
+      activityPosition >= 2 &&
+      activityPosition <= 5
+    ) {
+      add(
+        'Parmi les 5 joueurs les plus actifs du mois',
+        'activity_ranking',
+        'activity'
+      );
+    }
+
+    // ========================================
+    // PERFORMANCES
+    // ========================================
+
+    if (games >= 10) {
+      const winrate = Math.round(
+        wins / games * 100
+      );
+
+      if (winrate >= 60) {
+        add(
+          `${winrate} % de victoires ce mois-ci`,
+          'winrate',
+          'performance'
+        );
+      }
+    }
+
+    if (winStreak >= 3) {
+      add(
+        `Win streak ×${winStreak}`,
+        'win_streak',
+        'performance',
+        W.PRIORITY
+      );
+    }
+
+    if (wins >= 5) {
+      add(
+        `${wins} victoires ce mois-ci`,
+        'monthly_wins',
+        'performance',
+        W.RARE
+      );
+    }
+
+    // ========================================
+    // CLASSEMENT MENSUEL
+    // ========================================
+
+    if (position >= 1 && position <= 25) {
+      add(
+        `${position === 1 ? '1ᵉʳ' : `${position}ᵉ`} du classement mensuel`,
+        'monthly_ranking',
+        'ranking'
+      );
+    }
+
+    const podiumRR = leaderboard[2]?.[1]?.rr;
+    const leaderRR = leaderboard[0]?.[1]?.rr;
+
+    if (
+      position > 3 &&
+      Number.isFinite(podiumRR)
+    ) {
+      const gap = podiumRR - rr;
+
+      if (gap > 0 && gap <= 60) {
+        add(
+          `À ${gap} RR du podium`,
+          'podium_gap',
+          'ranking'
+        );
+      }
+    }
+
+    if (
+      position > 1 &&
+      Number.isFinite(leaderRR)
+    ) {
+      const gap = leaderRR - rr;
+
+      if (gap > 0 && gap <= 90) {
+        add(
+          `À ${gap} RR de la première place`,
+          'leader_gap',
+          'ranking'
+        );
+      }
+    }
+
+    if (
+      ids.length >= 5 &&
+      id === bestRankedParticipant
+    ) {
+      add(
+        'Mieux classé du mois parmi les joueurs',
+        'best_ranked_participant',
+        'ranking',
+        W.OCCASIONAL
+      );
+    }
+
+    // ========================================
+    // PALMARÈS
+    // ========================================
+
+    for (const title of titles) {
+      add(
+        `Champion de ${title.seasonLabel.toLowerCase()}`,
+        'champion_season',
+        'titles'
+      );
+    }
+
+    if (titles.length >= 2) {
+      const text =
+        titles.length === 2
+          ? 'Double champion'
+          : titles.length === 3
+            ? 'Triple champion'
+            : `${titles.length} titres de champion`;
+
+      add(
+        text,
+        'champion_count',
+        'titles'
+      );
+    }
+
+    if (yearlyTitles.length >= 2) {
+      add(
+        yearlyTitles.length === 2
+          ? 'Champion à deux reprises cette année'
+          : `Champion à ${yearlyTitles.length} reprises cette année`,
+        'yearly_champion',
+        'titles'
+      );
+    }
+
+    // ========================================
+    // AVANTAGES COMMUNAUTAIRES
+    // ========================================
+
+    if (member.premiumSince) {
+      add(
+        "Dispose de l'avantage Boost de serveur",
+        'boost_advantage',
+        'advantages',
+        W.OCCASIONAL
+      );
+
+      add(
+        'Boost serveur : +20 % de RR',
+        'boost_advantage',
+        'advantages',
+        W.OCCASIONAL
+      );
+
+      const boostMonths = Math.floor(
+        (
+          now.getTime() -
+          member.premiumSince.getTime()
+        ) / (30.44 * 86400000)
+      );
+
+      if (boostMonths >= 1) {
+        const duration = boostMonths >= 12
+          ? `${Math.floor(boostMonths / 12)} an${boostMonths >= 24 ? 's' : ''}`
+          : `${boostMonths} mois`;
+
+        add(
+          `Boost le serveur depuis ${duration}`,
+          'boost_seniority',
+          'advantages',
+          W.OCCASIONAL
+        );
+      }
+    } else if (
+      member.roles.cache.has(SERVER_TAG_ROLE_ID)
+    ) {
+      add(
+        "Dispose de l'avantage Tag de serveur",
+        'tag_advantage',
+        'advantages',
+        W.OCCASIONAL
+      );
+
+      add(
+        'Tag serveur : +10 % de RR',
+        'tag_advantage',
+        'advantages',
+        W.OCCASIONAL
+      );
+    }
+
+    // ========================================
+    // RETOURS
+    // ========================================
+
+    if (absenceDays >= 7) {
+      let duration;
+
+      if (absenceDays >= 365) {
+        const years = Math.floor(
+          absenceDays / 365.25
+        );
+
+        duration =
+          `${years} an${years > 1 ? 's' : ''}`;
+
+      } else if (absenceDays >= 30) {
+        duration =
+          `${Math.floor(absenceDays / 30)} mois`;
+
+      } else {
+        duration = `${absenceDays} jours`;
+      }
+
+      add(
+        `De retour après ${duration}`,
+        'return',
+        'return',
+        W.PRIORITY,
+        true
+      );
+
+      const lastMonth = getParisMonthKey(
+        new Date(historical.lastPlayedAt)
+      );
+
+      if (lastMonth !== monthKey) {
+        const lastYear = lastMonth.slice(0, 4);
+
+        add(
+          `Première rencontre depuis ${ppMonthName(lastMonth)}${lastYear !== yearKey ? ` ${lastYear}` : ''}`,
+          'return',
+          'return',
+          W.PRIORITY,
+          true
+        );
+      }
+
+      const lastMonthNumber = Number(
+        lastMonth.slice(5, 7)
+      );
+
+      if (
+        lastMonthNumber >= 6 &&
+        lastMonthNumber <= 8 &&
+        absenceDays >= 60
+      ) {
+        add(
+          "Première rencontre depuis l'été",
+          'return',
+          'return',
+          W.PRIORITY,
+          true
+        );
+      }
+    }
+
+    // ========================================
+    // ROTATION INTELLIGENTE
+    // ========================================
+
+    const memoryKey =
+      `ppAnnotationMemory_${guild.id}_${id}`;
+
+    const memory = (
+      memories.get(memoryKey) || []
+    )
+      .filter(entry => entry.gameId !== game.id)
+      .slice(-PP_ANNOTATION_MEMORY);
+
+    const recentFamilies = new Set(
+      memory.map(entry => entry.family)
+    );
+
+    const recentCategories = memory
+      .slice(-3)
+      .map(entry => entry.category);
+
+    // Éliminer les familles récemment affichées.
+    let available = candidates.filter(
+      candidate =>
+        !recentFamilies.has(candidate.family)
+    );
+
+    // Priorité au nouveau membre.
+    const newMember = available.find(
+      candidate => candidate.family === 'new_member'
+    );
+
+    const firstMatch = available.find(
+      candidate => candidate.family === 'first_match'
+    );
+
+    const firstYear = available.find(
+      candidate => candidate.family === 'first_year'
+    );
+
+    const firstMonth = available.find(
+      candidate => candidate.family === 'first_month'
+    );
+
+    let selected =
+      newMember ||
+      firstMatch ||
+      firstYear ||
+      firstMonth ||
+      null;
+
+    if (!selected) {
+      const priorityCandidates =
+        available.filter(
+          candidate => candidate.priority
+        );
+
+      if (priorityCandidates.length) {
+        available = priorityCandidates;
+      }
+
+      const grouped = new Map();
+
+      for (const candidate of available) {
+        if (!grouped.has(candidate.family)) {
+          grouped.set(candidate.family, []);
+        }
+
+        grouped.get(candidate.family).push(candidate);
+      }
+
+      // Une famille ne gagne pas artificiellement
+      // en probabilité grâce à ses synonymes.
+      available = [...grouped.values()].map(group => {
+        const candidate =
+          group[Math.floor(Math.random() * group.length)];
+
+        let weight = candidate.weight;
+
+        if (
+          recentCategories.includes(candidate.category)
+        ) {
+          weight *= 0.25;
+        }
+
+        if (usedFamilies.has(candidate.family)) {
+          weight *= 0.2;
+        }
+
+        return {
+          ...candidate,
+          weight
+        };
+      });
+
+      selected = ppWeightedSelection(available);
+    }
+
+    if (!selected) {
+      storedAnnotations[id] = {
+        text: '',
+        family: null,
+        category: null
+      };
+
+      annotations.set(id, '');
+      continue;
+    }
+
+    storedAnnotations[id] = {
+      text: selected.text,
+      family: selected.family,
+      category: selected.category
+    };
+
+    usedFamilies.add(selected.family);
+
+    annotations.set(
+      id,
+      selected.text
+    );
   }
 
+  await setConfigValue(
+    matchKey,
+    storedAnnotations
+  );
+
   return annotations;
+}
+
+async function commitPPAnnotationHistory(
+  guild,
+  game,
+  playerIds
+) {
+  const matchKey =
+    `ppAnnotations_${guild.id}_${game.id}`;
+
+  const annotations =
+    await getConfigValue(matchKey, {});
+
+  for (const id of new Set(playerIds)) {
+    const annotation = annotations[id];
+
+    const memoryKey =
+      `ppAnnotationMemory_${guild.id}_${id}`;
+
+    const stored = await getConfigValue(
+      memoryKey,
+      []
+    );
+
+    const memory = (
+      Array.isArray(stored) ? stored : []
+    ).filter(
+      entry => entry.gameId !== game.id
+    );
+
+    memory.push({
+      gameId: game.id,
+      family: annotation?.family || null,
+      category: annotation?.category || null,
+      text: annotation?.text || '',
+      date: new Date().toISOString()
+    });
+
+    await setConfigValue(
+      memoryKey,
+      memory.slice(-PP_ANNOTATION_MEMORY)
+    );
+  }
 }
 
 // ── Container "Partie en cours" ──
@@ -13553,7 +14364,7 @@ const formatPlayers = (players, teamEmoji, small = false) =>
   players.map(player => {
     const line =
       `${player.rankEmoji || ''} <@${player.id}>` +
-      (player.annotation ? ` - *${player.annotation}*` : '') +
+      (player.annotation ? ` *${player.annotation}*` : '') +
       `${player.rrDisplay || ''}`;
 
     return small ? `-# ${line}` : line;
@@ -19469,10 +20280,11 @@ const participantIds = [
 let annotations = new Map();
 
 try {
-  annotations = await getPPPlayerAnnotations(
-    interaction.guild,
-    participantIds
-  );
+annotations = await getPPPlayerAnnotations(
+  interaction.guild,
+  participantIds,
+  game
+);
 } catch (error) {
   console.error(
     'Erreur récupération inscriptions PP :',
@@ -19512,7 +20324,7 @@ const sortTeamByRank = (team, teamEmoji) => {
 
   return data.map(p =>
     `${teamEmoji} ${p.rankEmoji || ''} <@${p.id}>` +
-    (p.annotation ? ` - *${p.annotation}*` : '')
+    (p.annotation ? ` *${p.annotation}*` : '')
   ).join('\n') || 'Aucun';
 };
 
@@ -19802,10 +20614,11 @@ if (isTestGame) {
 let resultAnnotations = new Map();
 
 try {
-  resultAnnotations = await getPPPlayerAnnotations(
-    interaction.guild,
-    allPlayers
-  );
+resultAnnotations = await getPPPlayerAnnotations(
+  interaction.guild,
+  allPlayers,
+  game
+);
 } catch (error) {
   console.error('Erreur annotations résultats PP :', error);
 }
@@ -19816,6 +20629,17 @@ if (!isTestGame) {
     game.id,
     pointsUpdates
   );
+
+  await commitPPAnnotationHistory(
+  interaction.guild,
+  game,
+  allPlayers
+).catch(error =>
+  console.error(
+    'Erreur sauvegarde historique annotations PP :',
+    error
+  )
+);
 
   if (!pointsApplied) {
     console.warn(
