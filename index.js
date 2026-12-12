@@ -17,6 +17,7 @@ const EMOJIS = SERVER.EMOJIS;
 const PP_TEAM_EMOJIS = {
   ATTACK: '<:attack:1544390412246974605>',
   DEFENSE: '<:defense:1544390421113995274>',
+  SPECTATOR: '<:eye:1493378513791615076>',
   VS: '<:vs:1493359717001724044>',
   INVISIBLE: '<:invisible:1465704930160410847>'
 };
@@ -943,6 +944,26 @@ const ppDispatchLocks = new Map();
 const ppWaitingEvents = new Map();
 const ppReadyGuilds = new Set();
 const ppPendingTransfers = new Map();
+const ppPriorityQueues = new Map();
+const ppReturningSpectators = new Set();
+
+async function getPPPriorityQueue(guild) {
+  if (!ppPriorityQueues.has(guild.id)) {
+    const stored = await getConfigValue(
+      `ppPriorityQueue_${guild.id}`,
+      []
+    );
+
+    if (!ppPriorityQueues.has(guild.id)) {
+      ppPriorityQueues.set(
+        guild.id,
+        Array.isArray(stored) ? stored : []
+      );
+    }
+  }
+
+  return ppPriorityQueues.get(guild.id);
+}
 
 function getPPTransferKey(guild, userId) {
   return `${guild.id}:${userId}`;
@@ -1000,7 +1021,7 @@ async function dispatchPPWaitingQueue(guild) {
       const stored = await getConfigValue(key, []);
       queue = Array.isArray(stored) ? stored : [];
     }
-
+const priorityQueue = await getPPPriorityQueue(guild);
     function refreshQueue() {
       const events = ppWaitingEvents.get(guild.id) || [];
 
@@ -1027,12 +1048,32 @@ async function dispatchPPWaitingQueue(guild) {
         }
       }
 
-      ppWaitingQueues.set(guild.id, queue);
+      for (let i = priorityQueue.length - 1; i >= 0; i--) {
+  const id = priorityQueue[i];
+
+  if (
+    !lobby.members.has(id) &&
+    !ppReturningSpectators.has(getPPTransferKey(guild, id))
+  ) {
+    priorityQueue.splice(i, 1);
+  }
+}
+
+queue = [
+  ...priorityQueue.filter(id => queue.includes(id)),
+  ...queue.filter(id => !priorityQueue.includes(id))
+];
+
+ppWaitingQueues.set(guild.id, queue);
     }
 
     refreshQueue();
 
     await setConfigValue(key, [...queue]);
+    await setConfigValue(
+  `ppPriorityQueue_${guild.id}`,
+  [...priorityQueue]
+);
 
     const preparations = gamesData.games
       .filter(game =>
@@ -1136,6 +1177,10 @@ console.log('[FIFO DIAGNOSTIC]', {
           refreshQueue();
 
           await setConfigValue(key, [...queue]);
+          await setConfigValue(
+  `ppPriorityQueue_${guild.id}`,
+  [...priorityQueue]
+);
 
         } catch (error) {
           console.error(
@@ -1154,6 +1199,10 @@ console.log('[FIFO DIAGNOSTIC]', {
     refreshQueue();
 
     await setConfigValue(key, [...queue]);
+    await setConfigValue(
+  `ppPriorityQueue_${guild.id}`,
+  [...priorityQueue]
+);
   });
 
   ppDispatchLocks.set(guild.id, operation);
@@ -1184,37 +1233,199 @@ async function returnPPMembersToQueue(guild, game) {
     game.waitingVC
   ].filter(Boolean);
 
+  const members = new Map();
+
   for (const channelId of channelIds) {
     const channel = guild.channels.cache.get(channelId);
 
     if (!channel || channel.id === lobby.id) continue;
 
-    for (const member of [...channel.members.values()]) {
-      if (
-        member.user.bot ||
-        member.voice.channelId !== channelId
-      ) continue;
+    for (const member of channel.members.values()) {
+      if (!member.user.bot) {
+        members.set(member.id, member);
+      }
+    }
+  }
+
+  // Spectateurs dans leur ordre d'arrivée.
+  const spectatorIds = Object.keys(game.spectators || {})
+    .filter(id => members.has(id));
+
+  const spectatorSet = new Set(spectatorIds);
+
+  const playerIds = [...members.keys()]
+    .filter(id => !spectatorSet.has(id));
+
+  const priorityQueue = await getPPPriorityQueue(guild);
+
+  // Réserver leur priorité avant tout déplacement.
+  for (const id of spectatorIds) {
+    ppReturningSpectators.add(
+      getPPTransferKey(guild, id)
+    );
+
+    if (!priorityQueue.includes(id)) {
+      priorityQueue.push(id);
+    }
+  }
+
+  try {
+    for (const id of [...spectatorIds, ...playerIds]) {
+      const member = members.get(id);
+
+      if (!member) continue;
 
       try {
-        if (game.spectators?.[member.id]) {
+        if (spectatorSet.has(id)) {
           await restoreSpectatorNickname(member);
         }
 
-        if (member.voice.channelId !== channelId) continue;
+        if (!channelIds.includes(member.voice.channelId)) {
+          continue;
+        }
 
         await member.voice.setChannel(lobby);
 
+        for (let attempt = 0; attempt < 30; attempt++) {
+          if (member.voice.channelId === lobby.id) break;
+
+          await new Promise(resolve =>
+            setTimeout(resolve, 100)
+          );
+        }
+
       } catch (error) {
         console.error(
-          `❌ Retour en file impossible : ${member.id}`,
+          `❌ Retour en file impossible : ${id}`,
           error
         );
       }
     }
+  } finally {
+    for (const id of spectatorIds) {
+      ppReturningSpectators.delete(
+        getPPTransferKey(guild, id)
+      );
+
+      if (!lobby.members.has(id)) {
+        const index = priorityQueue.indexOf(id);
+
+        if (index !== -1) {
+          priorityQueue.splice(index, 1);
+        }
+      }
+    }
+
+    await setConfigValue(
+      `ppPriorityQueue_${guild.id}`,
+      [...priorityQueue]
+    );
   }
 }
 const gameLocks = {};
 const spectatorOriginalNicknames = new Map();
+
+const ppSpectatorUpdateQueues = new Map();
+
+async function updatePPSpectators(guild, game) {
+  if (!game?.manageMessageId) return;
+
+  const previous =
+    ppSpectatorUpdateQueues.get(game.id) ||
+    Promise.resolve();
+
+  const operation = previous.catch(() => {}).then(async () => {
+    if (
+      gameLocks[game.id] ||
+      !gamesData.games.includes(game)
+    ) return;
+
+    const channel = guild.channels.cache.get(game.channelId);
+
+    if (!channel?.isTextBased()) return;
+
+    const message = await channel.messages
+      .fetch(game.manageMessageId)
+      .catch(() => null);
+
+    if (!message) return;
+
+    const container = message.components[0]?.toJSON();
+
+    if (!container?.components) return;
+
+    const components = container.components;
+
+    // Retirer l'ancienne section des spectateurs.
+    const oldIndex = components.findIndex(component =>
+      component.type === 10 &&
+      component.content?.startsWith(
+        `-# ${PP_TEAM_EMOJIS.SPECTATOR}`
+      )
+    );
+
+    if (oldIndex !== -1) {
+      components.splice(oldIndex, 2);
+    }
+
+    const spectators = Object.keys(game.spectators || {})
+      .map(id => guild.members.cache.get(id))
+      .filter(member =>
+        member &&
+        (
+          member.voice.channelId === game.attVC ||
+          member.voice.channelId === game.defVC
+        )
+      );
+
+    if (spectators.length) {
+      const spectatorsText = spectators.map(member =>
+        `-# ${PP_TEAM_EMOJIS.SPECTATOR} ` +
+        `${getRankEmojiFromMember(member)} ` +
+        `<@${member.id}> *Observe la rencontre*`
+      ).join('\n');
+
+      const buttonsIndex = components.findIndex(
+        component => component.type === 1
+      );
+
+      if (buttonsIndex === -1) return;
+
+      components.splice(
+        buttonsIndex,
+        0,
+        new TextDisplayBuilder()
+          .setContent(spectatorsText)
+          .toJSON(),
+        new SeparatorBuilder()
+          .setSpacing(SeparatorSpacingSize.Small)
+          .toJSON()
+      );
+    }
+
+    if (
+      gameLocks[game.id] ||
+      !gamesData.games.includes(game)
+    ) return;
+
+    await message.edit({
+      components: [container],
+      allowedMentions: { parse: [] }
+    });
+  });
+
+  ppSpectatorUpdateQueues.set(game.id, operation);
+
+  try {
+    await operation;
+  } catch (error) {
+    console.error('Erreur actualisation spectateurs PP :', error);
+  } finally {
+    if (ppSpectatorUpdateQueues.get(game.id) === operation) {
+      ppSpectatorUpdateQueues.delete(game.id);
+    }
+  }
+}
 
 async function markAsSpectator(member) {
   const key = `${member.guild.id}:${member.id}`;
@@ -19649,16 +19860,12 @@ try {
   );
 }
 
-game.spectators[
-  interaction.user.id
-] = choice;
+saveGameDebounced(game);
 
-  saveGameDebounced(game);
-
-  await updateRegistrationEmbed(
-    interaction.guild,
-    game
-  );
+await updatePPSpectators(
+  interaction.guild,
+  game
+);
 
   return simpleEditReply(
     interaction,
@@ -21229,14 +21436,13 @@ const ownVC = guild.channels.cache.get(
   }
 
 
-  const spectatorGame =
-  gamesData.games.find(game =>
-    game.spectators?.[oldState.member.id] &&
-    (
-      oldState.channelId === game.attVC ||
-      oldState.channelId === game.defVC
-    )
-  );
+const spectatorGame = gamesData.games.find(game =>
+  game.spectators?.[oldState.id] &&
+  (
+    oldState.channelId === game.attVC ||
+    oldState.channelId === game.defVC
+  )
+);
 
 if (
   spectatorGame &&
@@ -21244,18 +21450,15 @@ if (
   newState.channelId !== spectatorGame.attVC &&
   newState.channelId !== spectatorGame.defVC
 ) {
+  delete spectatorGame.spectators[oldState.id];
 
-  await restoreSpectatorNickname(
-    oldState.member
-  );
+  saveGameDebounced(spectatorGame);
 
-  delete spectatorGame.spectators[
-    oldState.member.id
-  ];
+  await restoreSpectatorNickname(oldState.member);
 
-  saveGameDebounced(
-    spectatorGame
-  );
+  await updatePPSpectators(guild, spectatorGame);
+
+  dispatchPPWaitingQueue(guild).catch(console.error);
 }
 
   if (oldState.channelId !== newState.channelId) {
