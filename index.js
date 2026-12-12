@@ -13725,12 +13725,7 @@ async function generatePPPlayerAnnotations(
     }
 
     // Conserver l'annotation pendant toute la PP.
-    if (
-      Object.prototype.hasOwnProperty.call(
-        storedAnnotations,
-        id
-      )
-    ) {
+if (storedAnnotations[id]?.text) {
       annotations.set(
         id,
         storedAnnotations[id]?.text || ''
@@ -14327,6 +14322,22 @@ candidates.push({
       candidate =>
         !recentFamilies.has(candidate.family)
     );
+
+    // Assouplir progressivement la mémoire si nécessaire.
+for (
+  let depth = memory.length - 1;
+  !available.length && depth >= 0;
+  depth--
+) {
+  const excluded = new Set(
+    (depth > 0 ? memory.slice(-depth) : [])
+      .map(entry => entry.family)
+  );
+
+  available = candidates.filter(
+    candidate => !excluded.has(candidate.family)
+  );
+}
 
     // Priorité au nouveau membre.
     const newMember = available.find(
