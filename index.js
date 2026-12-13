@@ -429,14 +429,15 @@ annotations = await getPPPlayerAnnotations(
       mention: `<@${id}>`,
       emoji: rankEmoji,
       rankValue,
-      annotation: annotations.get(id) || ''
+      communityBadge: getPPCommunityBadge(member),
+annotation: annotations.get(id) || ''
     };
   }));
 
   list.sort((a, b) => a.rankValue - b.rankValue);
 
 return list.map(p =>
-  `-# ${p.emoji} ${p.mention}` +
+  `-# ${p.emoji} ${p.mention}${p.communityBadge || ''}` +
   (p.annotation ? ` *${p.annotation}*` : '')
 ).join('\n');
 }
@@ -13505,6 +13506,18 @@ const PP_ANNOTATION_EMOJIS = {
   OG: '<:og:1544365215565619360>'
 };
 
+function getPPCommunityBadge(member) {
+  if (member?.premiumSince) {
+    return ` ${PP_ANNOTATION_EMOJIS.BOOSTER}`;
+  }
+
+  if (member?.roles?.cache?.has(SERVER_TAG_ROLE_ID)) {
+    return ` ${PP_ANNOTATION_EMOJIS.SERVER_TAG}`;
+  }
+
+  return '';
+}
+
 const PP_ANNOTATION_WEIGHTS = {
   PRIORITY: 100,
   NORMAL: 65,
@@ -13746,21 +13759,9 @@ if (storedAnnotations[id]?.text) {
       priority = false
     ) {
 
-let emoji = '';
+      let emoji = '';
 
 if (
-  family === 'boost_advantage' ||
-  family === 'boost_seniority'
-) {
-  emoji = PP_ANNOTATION_EMOJIS.BOOSTER;
-
-} else if (
-  family === 'tag_advantage' ||
-  family === 'tag_seniority'
-) {
-  emoji = PP_ANNOTATION_EMOJIS.SERVER_TAG;
-
-} else if (
   category === 'seniority' &&
   member.roles.cache.has(OG_ROLE_ID)
 ) {
@@ -14343,14 +14344,9 @@ for (
       candidate => candidate.family === 'first_month'
     );
 
-const priorityAdvantage = available.find(
-  candidate =>
-    candidate.family === 'boost_advantage' ||
-    candidate.family === 'tag_advantage'
-);
+
 
 let selected =
-  priorityAdvantage ||
   newMember ||
   firstMatch ||
   firstYear ||
@@ -14579,7 +14575,7 @@ function buildResultContainer({
 const formatPlayers = (players, teamEmoji, small = false) =>
   players.map(player => {
     const line =
-      `${player.rankEmoji || ''} <@${player.id}>` +
+      `${player.rankEmoji || ''} <@${player.id}>${player.communityBadge || ''}` +
       (player.annotation ? ` *${player.annotation}*` : '') +
       `${player.rrDisplay || ''}`;
 
@@ -20528,14 +20524,15 @@ const sortTeamByRank = (team, teamEmoji) => {
       id: player.id,
       rankValue,
       rankEmoji,
-      annotation: annotations.get(player.id) || ''
+      communityBadge: getPPCommunityBadge(member),
+annotation: annotations.get(player.id) || ''
     });
   }
 
   data.sort((a, b) => a.rankValue - b.rankValue);
 
   return data.map(p =>
-    `${teamEmoji} ${p.rankEmoji || ''} <@${p.id}>` +
+    `${teamEmoji} ${p.rankEmoji || ''} <@${p.id}>${p.communityBadge || ''}` +
     (p.annotation ? ` *${p.annotation}*` : '')
   ).join('\n') || 'Aucun';
 };
@@ -20941,7 +20938,7 @@ data.push({
   rankValue,
   rankEmoji,
   rrDisplay,
-  annotation: resultAnnotations.get(id) || '',
+  communityBadge: getPPCommunityBadge(member),
   displayName: member.displayName
 });
   }
