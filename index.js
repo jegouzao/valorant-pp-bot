@@ -13737,15 +13737,25 @@ async function generatePPPlayerAnnotations(
       continue;
     }
 
-    // Conserver l'annotation pendant toute la PP.
+// Conserver et normaliser l'annotation pendant toute la PP.
 if (storedAnnotations[id]?.text) {
-      annotations.set(
-        id,
-        storedAnnotations[id]?.text || ''
-      );
+  const stored = storedAnnotations[id];
 
-      continue;
-    }
+  if (stored.family === 'boost_advantage') {
+    stored.text = "Dispose de l'avantage Boost de serveur";
+  } else if (stored.family === 'tag_advantage') {
+    stored.text = "Dispose de l'avantage Tag de serveur";
+  }
+
+  stored.text = stored.text
+    .replaceAll(PP_ANNOTATION_EMOJIS.BOOSTER, '')
+    .replaceAll(PP_ANNOTATION_EMOJIS.SERVER_TAG, '')
+    .trim();
+
+  annotations.set(id, stored.text);
+
+  continue;
+}
 
     if (!member) continue;
 
@@ -13759,7 +13769,7 @@ if (storedAnnotations[id]?.text) {
       priority = false
     ) {
 
-      let emoji = '';
+let emoji = '';
 
 if (
   category === 'seniority' &&
@@ -14184,7 +14194,7 @@ add(
   "Dispose de l'avantage Boost de serveur",
   'boost_advantage',
   'advantages',
-  W.OCCASIONAL
+  W.PRIORITY
 );
 
   const boostMonths = Math.floor(
@@ -14213,7 +14223,7 @@ add(
   "Dispose de l'avantage Tag de serveur",
   'tag_advantage',
   'advantages',
-  W.OCCASIONAL
+  W.PRIORITY
 );
 }
     // ========================================
