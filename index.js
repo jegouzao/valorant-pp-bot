@@ -14178,58 +14178,45 @@ candidates.push({
     // AVANTAGES COMMUNAUTAIRES
     // ========================================
 
-    if (member.premiumSince) {
-      add(
-        "Dispose de l'avantage Boost de serveur",
-        'boost_advantage',
-        'advantages',
-        W.OCCASIONAL
-      );
+if (member.premiumSince) {
+  add(
+    'Boost serveur : <:plus2:1497402804216791130><:zero:1497402812332638208><:percent_rr:1497395178045050992> par victoire',
+    'boost_advantage',
+    'advantages',
+    W.PRIORITY,
+    true
+  );
 
-      add(
-        'Boost serveur : +20 % de RR',
-        'boost_advantage',
-        'advantages',
-        W.OCCASIONAL
-      );
+  const boostMonths = Math.floor(
+    (
+      now.getTime() -
+      member.premiumSince.getTime()
+    ) / (30.44 * 86400000)
+  );
 
-      const boostMonths = Math.floor(
-        (
-          now.getTime() -
-          member.premiumSince.getTime()
-        ) / (30.44 * 86400000)
-      );
+  if (boostMonths >= 1) {
+    const duration = boostMonths >= 12
+      ? `${Math.floor(boostMonths / 12)} an${boostMonths >= 24 ? 's' : ''}`
+      : `${boostMonths} mois`;
 
-      if (boostMonths >= 1) {
-        const duration = boostMonths >= 12
-          ? `${Math.floor(boostMonths / 12)} an${boostMonths >= 24 ? 's' : ''}`
-          : `${boostMonths} mois`;
-
-        add(
-          `Boost le serveur depuis ${duration}`,
-          'boost_seniority',
-          'advantages',
-          W.OCCASIONAL
-        );
-      }
-    } else if (
-      member.roles.cache.has(SERVER_TAG_ROLE_ID)
-    ) {
-      add(
-        "Dispose de l'avantage Tag de serveur",
-        'tag_advantage',
-        'advantages',
-        W.OCCASIONAL
-      );
-
-      add(
-        'Tag serveur : +10 % de RR',
-        'tag_advantage',
-        'advantages',
-        W.OCCASIONAL
-      );
-    }
-
+    add(
+      `Boost le serveur depuis ${duration}`,
+      'boost_seniority',
+      'advantages',
+      W.OCCASIONAL
+    );
+  }
+} else if (
+  member.roles.cache.has(SERVER_TAG_ROLE_ID)
+) {
+  add(
+    'Tag serveur : <:plus1:1497402790023004381><:zero:1497402797543657532><:percent_rr:1497395194289455114> par victoire',
+    'tag_advantage',
+    'advantages',
+    W.PRIORITY,
+    true
+  );
+}
     // ========================================
     // RETOURS
     // ========================================
@@ -14356,12 +14343,19 @@ for (
       candidate => candidate.family === 'first_month'
     );
 
-    let selected =
-      newMember ||
-      firstMatch ||
-      firstYear ||
-      firstMonth ||
-      null;
+const priorityAdvantage = available.find(
+  candidate =>
+    candidate.family === 'boost_advantage' ||
+    candidate.family === 'tag_advantage'
+);
+
+let selected =
+  priorityAdvantage ||
+  newMember ||
+  firstMatch ||
+  firstYear ||
+  firstMonth ||
+  null;
 
     if (!selected) {
       const priorityCandidates =
