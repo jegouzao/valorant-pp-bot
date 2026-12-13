@@ -20947,6 +20947,7 @@ data.push({
   rankEmoji,
   rrDisplay,
   communityBadge: getPPCommunityBadge(member),
+  annotation: resultAnnotations.get(id) || '',
   displayName: member.displayName
 });
   }
