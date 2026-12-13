@@ -14180,13 +14180,12 @@ candidates.push({
     // ========================================
 
 if (member.premiumSince) {
-  add(
-    'Boost serveur : <:plus2:1497402804216791130><:zero:1497402812332638208><:percent_rr:1497395178045050992> par victoire',
-    'boost_advantage',
-    'advantages',
-    W.PRIORITY,
-    true
-  );
+add(
+  "Dispose de l'avantage Boost de serveur",
+  'boost_advantage',
+  'advantages',
+  W.OCCASIONAL
+);
 
   const boostMonths = Math.floor(
     (
@@ -14210,13 +14209,12 @@ if (member.premiumSince) {
 } else if (
   member.roles.cache.has(SERVER_TAG_ROLE_ID)
 ) {
-  add(
-    'Tag serveur : <:plus1:1497402790023004381><:zero:1497402797543657532><:percent_rr:1497395194289455114> par victoire',
-    'tag_advantage',
-    'advantages',
-    W.PRIORITY,
-    true
-  );
+add(
+  "Dispose de l'avantage Tag de serveur",
+  'tag_advantage',
+  'advantages',
+  W.OCCASIONAL
+);
 }
     // ========================================
     // RETOURS
