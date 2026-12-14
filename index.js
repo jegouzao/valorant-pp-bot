@@ -1529,13 +1529,13 @@ function getPlayerRRDelta(member, isWinner) {
 }
 
 function formatRRDeltaEmoji(delta) {
-  if (delta === RR_VALUES.WIN_BOOSTER) {
-    return ` ${RR_EMOJIS.WIN_36}${RR_EMOJIS.RR_ROSE}`;
-  }
+if (delta === RR_VALUES.WIN_BOOSTER) {
+  return `${RR_EMOJIS.WIN_36}${RR_EMOJIS.RR_ROSE}`;
+}
 
-  if (delta === RR_VALUES.WIN_TAG) {
-    return ` ${RR_EMOJIS.WIN_33}${RR_EMOJIS.RR_GOLD}`;
-  }
+if (delta === RR_VALUES.WIN_TAG) {
+  return `${RR_EMOJIS.WIN_33}${RR_EMOJIS.RR_GOLD}`;
+}
 
   if (delta === RR_VALUES.WIN) {
     return ` ${RR_EMOJIS.WIN_30}${RR_EMOJIS.RR_GREEN}`;
@@ -13515,9 +13515,12 @@ function getPPCommunityBadge(member) {
     return ` ${PP_ANNOTATION_EMOJIS.SERVER_TAG}`;
   }
 
+  if (member?.roles?.cache?.has(OG_ROLE_ID)) {
+    return ` ${PP_ANNOTATION_EMOJIS.OG}`;
+  }
+
   return '';
 }
-
 const PP_ANNOTATION_WEIGHTS = {
   PRIORITY: 100,
   NORMAL: 65,
@@ -13747,11 +13750,11 @@ if (storedAnnotations[id]?.text) {
     stored.text = "Dispose de l'avantage Tag de serveur";
   }
 
-  stored.text = stored.text
-    .replaceAll(PP_ANNOTATION_EMOJIS.BOOSTER, '')
-    .replaceAll(PP_ANNOTATION_EMOJIS.SERVER_TAG, '')
-    .trim();
-
+stored.text = stored.text
+  .replaceAll(PP_ANNOTATION_EMOJIS.BOOSTER, '')
+  .replaceAll(PP_ANNOTATION_EMOJIS.SERVER_TAG, '')
+  .replaceAll(PP_ANNOTATION_EMOJIS.OG, '')
+  .trim();
   annotations.set(id, stored.text);
 
   continue;
@@ -13769,23 +13772,13 @@ if (storedAnnotations[id]?.text) {
       priority = false
     ) {
 
-let emoji = '';
-
-if (
-  category === 'seniority' &&
-  member.roles.cache.has(OG_ROLE_ID)
-) {
-  emoji = PP_ANNOTATION_EMOJIS.OG;
-}
-
 candidates.push({
-  text: emoji ? `${emoji} ${text}` : text,
+  text,
   family,
   category,
   weight,
   priority
 });
-
     }
 
     const W = PP_ANNOTATION_WEIGHTS;
