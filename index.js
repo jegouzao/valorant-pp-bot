@@ -17,7 +17,7 @@ const EMOJIS = SERVER.EMOJIS;
 const PP_TEAM_EMOJIS = {
   ATTACK: '<:attack:1544390412246974605>',
   DEFENSE: '<:defense:1544390421113995274>',
-  SPECTATOR: '<:eye:1493378513791615076>',
+  SPECTATOR: '<:eye:1466971941490528430>',
   VS: '<:vs:1493359717001724044>',
   INVISIBLE: '<:invisible:1465704930160410847>'
 };
@@ -13353,7 +13353,7 @@ function buildAnnounceContainer({
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-`## ${EMOJIS.ORGANIZER} MATCHMAKING · ${mapName || ''}\n` +
+`## ${EMOJIS.ORGANIZER} MATCHMAKING ${mapName || ''}\n` +
 `-# Partie organisée par **${organisateur}** - <@&${ROLE_NOTIF_PP}>\n` +
 `-# \`${remaining}\` place${remaining !== 1 ? 's' : ''} restante${remaining !== 1 ? 's' : ''}` +
 (remaining > 0
@@ -14499,7 +14499,7 @@ function buildInGameContainer({
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## <a:status_red:1579535958875836496> EN COURS · ${mapName}\n` +
+            `## <a:status_red:1579535958875836496> EN COURS ${mapName}\n` +
 `-# Partie lancée par **${footerText}**\n` +
 `-# Placez-vous dans la bonne équipe sur le jeu !\n` +
 `-# <t:${timestamp}:D> à <t:${timestamp}:t>`
@@ -14590,7 +14590,7 @@ const formatPlayers = (players, teamEmoji, small = false) =>
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-            `## ${EMOJIS.ORGANIZER} RÉSULTATS · ${mapName}\n` +
+            `## ${EMOJIS.ORGANIZER} RÉSULTATS ${mapName}\n` +
 `-# Partie validée par **${validatedBy}**\n` +
 (duration !== null
   ? `-# Durée de la partie : ${duration} min\n`
@@ -19682,7 +19682,7 @@ const row = new ActionRowBuilder().addComponents(
 
   new ButtonBuilder()
     .setCustomId('change_map')
-    .setLabel('Changer la map')
+    .setLabel('Voter pour changer la map')
     .setStyle(ButtonStyle.Secondary),
 
   new ButtonBuilder()
@@ -20570,9 +20570,10 @@ const buttons = new ActionRowBuilder().addComponents(
   .setEmoji({ id: EMOJIS.GAME_BUTTON_1_ID })
   .setStyle(ButtonStyle.Secondary),
   
-  new ButtonBuilder()
+new ButtonBuilder()
     .setCustomId('spectate')
     .setLabel('Observer la partie')
+    .setEmoji({ id: '1466971941490528430' })
     .setStyle(ButtonStyle.Secondary),
 
 new ButtonBuilder()
