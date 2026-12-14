@@ -4216,6 +4216,23 @@ async function syncLetterboxdWatchlistTracking(
       slug => !watchedSlugs.has(slug)
     );
 
+    // ===== MIGRATION UNIQUE JE GOUZZ =====
+
+const migrationKey = 'letterboxdMigration_jegouzz_2026_v2';
+
+const migrationApplied =
+  profile.username.toLowerCase() === 'jegouzz' &&
+  !(await getConfigValue(migrationKey, false)) &&
+  watchedSlugs.size === 25;
+
+if (migrationApplied) {
+  for (const slug of watchedSlugs) {
+    completed.add(slug);
+  }
+}
+
+// ===== FIN MIGRATION =====
+
     // ===== MIGRATION TEMPORAIRE JE GOUZZ 2026 =====
 
 const migrationKey =
@@ -4292,6 +4309,15 @@ if (
 
   console.log(
     '[LETTERBOXD MIGRATION] Migration jegouzz terminée.'
+  );
+}
+
+if (migrationApplied) {
+  await setConfigValue(migrationKey, true);
+
+  console.log(
+    `[LETTERBOXD MIGRATION] jegouzz — ` +
+    `${tracking.completedSlugs.length} films comptabilisés.`
   );
 }
 
@@ -12475,6 +12501,12 @@ client.once(Events.ClientReady, async () => {
 await initMongo();
 
 try {
+  await repairMissingPPAnnotations(guild);
+} catch (error) {
+  console.error('❌ Réparation annotations PP :', error);
+}
+
+try {
   await migrateExistingPPPlayers(guild);
 } catch (err) {
   console.error('❌ Migration des joueurs PP :', err);
@@ -14497,6 +14529,137 @@ let selected =
 
   return annotations;
 }
+
+// ===== RÉPARATION TEMPORAIRE ANNOTATIONS PP =====
+
+async function repairMissingPPAnnotations(guild) {
+  const messageId = '1581718371458617455';
+  const channelId = '1461346832591360173';
+  const repairKey = `ppAnnotationRepair_${messageId}`;
+
+  if (await getConfigValue(repairKey, false)) return;
+
+  const channel = await guild.channels.fetch(channelId);
+  const message = await channel.messages.fetch(messageId);
+
+  if (message.author.id !== client.user.id) {
+    throw new Error('Ce message ne provient pas de Boombot.');
+  }
+
+  const container = message.components[0]?.toJSON();
+
+  if (!container?.components) {
+    throw new Error('Container introuvable.');
+  }
+
+  const header = container.components
+    .find(component => component.type === 9);
+
+  if (!header?.components?.some(
+    component => component.content?.includes('RÉSULTATS')
+  )) {
+    throw new Error('Ce message ne contient pas de résultats.');
+  }
+
+  const teams = container.components.filter(
+    component =>
+      component.type === 10 &&
+      /<@\d+>/.test(component.content || '')
+  );
+
+  const playerIds = [...new Set(
+    teams.flatMap(component =>
+      [...component.content.matchAll(/<@(\d+)>/g)]
+        .map(match => match[1])
+    )
+  )];
+
+  if (playerIds.length !== 10) {
+    throw new Error('Les 10 joueurs sont introuvables.');
+  }
+
+  const matches = await Config.find({
+    key: /^matchPointsApplied_/
+  }).lean();
+
+  const matchingGames = matches.filter(doc => {
+    const players = doc.value?.players || [];
+    const appliedAt = new Date(doc.value?.appliedAt).getTime();
+    const delay = message.createdTimestamp - appliedAt;
+
+    return (
+      players.length === playerIds.length &&
+      playerIds.every(id => players.includes(id)) &&
+      delay >= 0 &&
+      delay < 15 * 60 * 1000
+    );
+  });
+
+  if (matchingGames.length !== 1) {
+    throw new Error(
+      'Impossible d’identifier la rencontre avec certitude.'
+    );
+  }
+
+  const gameId = matchingGames[0].value.gameId;
+
+  const annotations = await getConfigValue(
+    `ppAnnotations_${guild.id}_${gameId}`,
+    {}
+  );
+
+  let repaired = 0;
+  let missing = 0;
+
+  for (const team of teams) {
+    team.content = team.content.split('\n').map(line => {
+      const match = line.match(/<@(\d+)>/);
+
+      if (!match) return line;
+
+      // Ne pas modifier les annotations existantes.
+      if (/\*[^*\n]+\*/.test(line)) return line;
+
+      const id = match[1];
+      const annotation = annotations[id]?.text?.trim();
+
+      if (!annotation) {
+        missing++;
+        return line;
+      }
+
+      // Insérer après le pseudo et son éventuel badge.
+      const prefix = line.match(
+        /<@\d+>(?:\s*<a?:\w+:(?:1488545490189549629|1497390943928586300|1544365215565619360)>)?/
+      );
+
+      if (!prefix) return line;
+
+      repaired++;
+
+      return line.replace(
+        prefix[0],
+        `${prefix[0]} *${annotation}*`
+      );
+    }).join('\n');
+  }
+
+  if (repaired > 0) {
+    await message.edit({
+      components: [container],
+      allowedMentions: { parse: [] }
+    });
+  }
+
+  await setConfigValue(repairKey, true);
+
+  console.log(
+    `[PP REPAIR] ${repaired} annotations restaurées, ` +
+    `${missing} annotations introuvables.`
+  );
+}
+
+// ===== FIN RÉPARATION TEMPORAIRE =====
 
 async function commitPPAnnotationHistory(
   guild,
