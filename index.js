@@ -14402,16 +14402,36 @@ let selected =
       selected = ppWeightedSelection(available);
     }
 
-    if (!selected) {
-      storedAnnotations[id] = {
-        text: '',
-        family: null,
-        category: null
-      };
+if (!selected) {
+  let fallbackText;
 
-      annotations.set(id, '');
-      continue;
+  if (joinedDays !== null && joinedDays >= 1) {
+    const years = Math.floor(joinedDays / 365.25);
+    const months = Math.floor(joinedDays / 30.44);
+
+    if (years >= 1) {
+      fallbackText =
+        `Membre depuis ${years} an${years > 1 ? 's' : ''}`;
+    } else if (months >= 1) {
+      fallbackText = `Membre depuis ${months} mois`;
+    } else {
+      fallbackText =
+        `Membre depuis ${joinedDays} jour${joinedDays > 1 ? 's' : ''}`;
     }
+
+    selected = {
+      text: fallbackText,
+      family: 'seniority',
+      category: 'seniority'
+    };
+  } else {
+    selected = {
+      text: `${ppOrdinal(games + 1)} partie du mois`,
+      family: 'monthly_games',
+      category: 'activity'
+    };
+  }
+}
 
     storedAnnotations[id] = {
       text: selected.text,
