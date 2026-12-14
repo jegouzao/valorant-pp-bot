@@ -4156,6 +4156,12 @@ function pickRandomLetterboxdFilm(films) {
 
 const letterboxdTrackingQueues = new Map();
 
+async function getLetterboxd2026Films(username) {
+  return fetchLetterboxdList(
+    `https://letterboxd.com/${username}/films/diary/for/2026/`
+  );
+}
+
 async function syncLetterboxdWatchlistTracking(
   profile,
   watchedSlugs,
@@ -4210,6 +4216,56 @@ async function syncLetterboxdWatchlistTracking(
       slug => !watchedSlugs.has(slug)
     );
 
+    // ===== MIGRATION TEMPORAIRE JE GOUZZ 2026 =====
+
+const migrationKey =
+  `letterboxdMigration2026_${profile.guildId}_${profile.userId}`;
+
+let migrationApplied = false;
+
+if (
+  profile.username.toLowerCase() === 'jegouzz' &&
+  profile.userId === BOT_OWNER_ID &&
+  !(await getConfigValue(migrationKey, false))
+) {
+  const historicalFilms =
+    await getLetterboxd2026Films('jegouzz');
+
+  const historicalSlugs = new Set(
+    historicalFilms.map(film => film.slug)
+  );
+
+  if (historicalSlugs.size !== 25) {
+    throw new Error(
+      `[LETTERBOXD MIGRATION] 25 films attendus, ` +
+      `${historicalSlugs.size} récupérés.`
+    );
+  }
+
+  const before = completed.size;
+
+  for (const slug of historicalSlugs) {
+    if (!watchedSlugs.has(slug)) {
+      throw new Error(
+        `[LETTERBOXD MIGRATION] Film non confirmé : ${slug}`
+      );
+    }
+  }
+
+  for (const slug of historicalSlugs) {
+    completed.add(slug);
+  }
+
+  migrationApplied = true;
+
+  console.log(
+    `[LETTERBOXD MIGRATION] ` +
+    `${completed.size - before} films historiques ajoutés.`
+  );
+}
+
+// ===== FIN MIGRATION TEMPORAIRE =====
+
     const tracking =
       await LetterboxdWatchlistTracking.findOneAndUpdate(
         key,
@@ -4230,6 +4286,14 @@ async function syncLetterboxdWatchlistTracking(
           new: true
         }
       ).lean();
+
+      if (migrationApplied) {
+  await setConfigValue(migrationKey, true);
+
+  console.log(
+    '[LETTERBOXD MIGRATION] Migration jegouzz terminée.'
+  );
+}
 
     const seen = tracking.completedSlugs.length;
     const remaining = tracking.pendingSlugs.length;
