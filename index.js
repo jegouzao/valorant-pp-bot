@@ -22197,7 +22197,7 @@ if (!hadOGRole && hasOGRole) {
         )
     );
 
-  await sendActivityMessage(newMember.guild, {
+  await sendValorantActivityMessage(newMember.guild, {
     components: [ogAddedContainer],
     ...(avatar.file ? { files: [avatar.file] } : {}),
     flags: MessageFlags.IsComponentsV2
