@@ -18894,17 +18894,6 @@ const container = new ContainerBuilder()
 }
 
 
-      if (interaction.customId === 'open_ticket') {
-        const modal = new ModalBuilder().setCustomId('ticket_reason_modal').setTitle('Ouvrir un ticket');
-        const reasonInput = new TextInputBuilder()
-  .setCustomId('ticket_reason')
-  .setLabel('Objet du ticket')
-  .setPlaceholder('Signalement, rank-up, question…')
-  .setStyle(TextInputStyle.Short)
-  .setRequired(false);
-        modal.addComponents(new ActionRowBuilder().addComponents(reasonInput));
-        return interaction.showModal(modal);
-      }
 
       if (interaction.customId?.startsWith('close_ticket_')) {
   const ticketOwnerId = interaction.customId.replace('close_ticket_', '');
@@ -18939,21 +18928,12 @@ if (!isBotOwner && !isAdministrator) {
   }
 
   
-const moderationCategoryId = SERVER.TICKET_CATEGORY_ID;
-
-  const referralCategoryId = SERVER.TICKET_CATEGORY_ID;
-
   const isReferralTicket =
-    ch.parentId === referralCategoryId &&
+    ch.parentId === SERVER.TICKET_CATEGORY_ID &&
     ch.name.startsWith('┃') &&
     ch.topic?.includes(`Membre : ${ticketOwnerId}`);
 
-  const isModerationTicket =
-    ch.parentId === moderationCategoryId &&
-    ch.name.startsWith('┃ticket-') &&
-    ch.permissionOverwrites.cache.has(ticketOwnerId);
-
-  if (!isReferralTicket && !isModerationTicket) {
+  if (!isReferralTicket) {
     return interaction.editReply({
       content: '❌ Ce salon ne correspond pas à un ticket valide.'
     });
@@ -21007,131 +20987,6 @@ if (
 );
 }
 
-
-    // ── Gestion du modal TICKET REASON ──
-    if (interaction.isModalSubmit() && interaction.customId === 'ticket_reason_modal') {
-      await interaction.deferReply({
-  flags:
-    MessageFlags.Ephemeral |
-    MessageFlags.IsComponentsV2
-});
-
-      const guild = interaction.guild;
-      const member = interaction.member;
-      const reason = interaction.fields.getTextInputValue('ticket_reason') || '';
-
-      const safeReason = reason
-  .toLowerCase()
-  .trim()
-  .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
-  .replace(/[^a-z0-9-]/g, '-')
-  .replace(/-+/g, '-')
-  .replace(/(^-|-$)/g, '')
-  .slice(0, 30);
-
-      const finalReason = safeReason || 'demande';
-
-      const ticketCategoryId = SERVER.TICKET_CATEGORY_ID;
-
-      const existingTicket = guild.channels.cache.find(ch =>
-  ch.parentId === ticketCategoryId &&
-  ch.name.startsWith('┃ticket-') &&
-  ch.permissionOverwrites?.cache?.has(member.id)
-);
-
-if (existingTicket) {
-  return simpleEditReply(
-    interaction,
-    `❌ Tu as déjà un ticket ouvert : <#${existingTicket.id}>`
-  );
-}
-
-const staffRole = guild.roles.cache.find(r => r.name === 'Administrateur');
-
-if (!staffRole) {
-  return simpleEditReply(
-    interaction,
-    '❌ Erreur : Le rôle Administrateur n\'existe pas. Redémarre le bot.'
-  );
-}
-
-      const ticketChannel = await guild.channels.create({
-        name: `┃ticket-${finalReason}`,
-        type: 0,
-        parent: ticketCategoryId,
-        permissionOverwrites: [
-          { id: guild.id, deny: [PermissionsBitField.Flags.ViewChannel] },
-          {
-            id: member.id,
-            allow: [
-              PermissionsBitField.Flags.ViewChannel,
-              PermissionsBitField.Flags.SendMessages,
-              PermissionsBitField.Flags.ReadMessageHistory,
-              PermissionsBitField.Flags.AttachFiles
-            ]
-          },
-          {
-            id: staffRole.id,
-            allow: [
-              PermissionsBitField.Flags.ViewChannel,
-              PermissionsBitField.Flags.SendMessages,
-              PermissionsBitField.Flags.ReadMessageHistory,
-              PermissionsBitField.Flags.AttachFiles,
-              PermissionsBitField.Flags.ManageMessages
-            ]
-          }
-        ]
-      });
-
-      const closeButton = new ActionRowBuilder().addComponents(
-  new ButtonBuilder()
-    .setCustomId(`close_ticket_${member.id}`)
-    .setLabel('Clôturer la discussion')
-    .setStyle(ButtonStyle.Secondary)
-);
-
-const ticketContainer = new ContainerBuilder()
-  .setAccentColor(EMBED_COLOR)
-
-  .addSectionComponents(
-    new SectionBuilder()
-      .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(
-          `## ${EMOJIS.ORGANIZER} NOUVELLE DEMANDE\n` +
-          `-# Ticket ouvert par **${member.displayName}**\n` +
-          `-# Motif : **${reason || 'Demande'}**\n` +
-          `-# Décris-nous ta demande plus en détail afin que l'équipe puisse t'aider`
-        )
-      )
-      .setThumbnailAccessory(
-        new ThumbnailBuilder().setURL(
-          member.displayAvatarURL({
-            extension: 'png',
-            size: 256
-          })
-        )
-      )
-  )
-
-  .addSeparatorComponents(
-    new SeparatorBuilder()
-      .setSpacing(SeparatorSpacingSize.Large)
-  )
-
-  .addActionRowComponents(
-    closeButton
-  );
-
-await ticketChannel.send({
-  components: [ticketContainer],
-  flags: MessageFlags.IsComponentsV2
-});
-
-return simpleEditReply(
-  interaction,
-  `✅ Ton ticket a été créé : <#${ticketChannel.id}>`
-);
-}
 
     // ── Gestion du modal MANAGE ──
     if (interaction.isModalSubmit() && interaction.customId?.startsWith('manage_modal_')) {
