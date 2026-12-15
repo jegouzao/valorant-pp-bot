@@ -18476,6 +18476,7 @@ if (interaction.customId === 'rank_up') {
 }
 
 // ── DEVENIR ORGANISATEUR ──
+// ── CANDIDATURE DIRECTE ORGANISATEUR ──
 if (interaction.customId === 'apply_organizer') {
 
   if (interaction.member.roles.cache.has(ORGANIZER_ROLE_ID)) {
@@ -18485,97 +18486,9 @@ if (interaction.customId === 'apply_organizer') {
     );
   }
 
-  const organizerInfoContainer = new ContainerBuilder()
-  .setAccentColor(EMBED_COLOR)
-
-  .addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(
-      `## ${EMOJIS.ORGANIZER} DEVENIR ORGANISATEUR — VALORANT PP\n` +
-      `-# Crée, lance et encadre les parties personnalisées du serveur`
-    )
-  )
-
-  .addSeparatorComponents(
-    new SeparatorBuilder()
-      .setSpacing(SeparatorSpacingSize.Large)
-  )
-
-  .addTextDisplayComponents(
-  new TextDisplayBuilder().setContent(
-    `## ${EMOJIS.WARNING} TON RÔLE\n` +
-    `-# Créer des PP lorsque des joueurs sont disponibles\n` +
-    `-# Lancer l'équilibrage intelligent <@${client.user.id}>\n` +
-    `-# Vérifier les réglages de la partie (Map, Win by two, Replay activé) ainsi que les équipes\n` +
-    `-# Lancer la partie\n` +
-    `-# Enfin, sélectionner l'équipe gagnante à la fin de la partie, pour l'attribution des points`
-  )
-)
-
-  .addSeparatorComponents(
-    new SeparatorBuilder()
-      .setSpacing(SeparatorSpacingSize.Large)
-  )
-
-  .addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(
-      `## ${EMOJIS.PP} CRÉER UNE PARTIE\n` +
-      `-# Dans le salon <#${VALORANT_ACTIVITIES_CHANNEL_ID}>, utilise \`/pp\`, renseigne le code de groupe et <@${client.user.id}> s'occupe du reste`
-    )
-  )
-
-  .addSeparatorComponents(
-    new SeparatorBuilder()
-      .setSpacing(SeparatorSpacingSize.Large)
-  )
-
-  .addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(
-      `## ${EMOJIS.CHECK} PROFIL RECHERCHÉ\n` +
-      `-# Être **actif, fiable et disponible**\n` +
-      `-# Être à l'aise pour encadrer une PP\n` +
-      `-# Chaque candidature sera examinée par l'équipe`
-    )
-  )
-
-  .addSeparatorComponents(
-    new SeparatorBuilder()
-      .setSpacing(SeparatorSpacingSize.Large)
-  )
-
-  .addActionRowComponents(
-    new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId('organizer_apply_confirm')
-        .setLabel('Je postule')
-        .setStyle(ButtonStyle.Success),
-
-      new ButtonBuilder()
-        .setCustomId('organizer_apply_cancel')
-        .setLabel('Annuler')
-        .setStyle(ButtonStyle.Secondary)
-    )
-  );
-
-return interaction.reply({
-  components: [organizerInfoContainer],
-  flags:
-    MessageFlags.Ephemeral |
-    MessageFlags.IsComponentsV2
-});
-}
-
-// ── CONFIRMER LA CANDIDATURE ORGANISATEUR ──
-if (interaction.customId === 'organizer_apply_confirm') {
-
-  if (interaction.member.roles.cache.has(ORGANIZER_ROLE_ID)) {
-    return interaction.update({
-      components: [
-        buildSimpleContainer(
-          '❌ Tu es déjà Organisateur de parties'
-        )
-      ]
-    });
-  }
+  await interaction.deferReply({
+    flags: MessageFlags.Ephemeral
+  });
 
   const acceptButton = new ButtonBuilder()
     .setCustomId(`organizer_accept_${interaction.user.id}`)
@@ -18587,9 +18500,9 @@ if (interaction.customId === 'organizer_apply_confirm') {
     .setLabel('Refuser')
     .setStyle(ButtonStyle.Danger);
 
-    const avatar = await getPermanentAvatar(
-  interaction.user
-);
+  const avatar = await getPermanentAvatar(
+    interaction.user
+  );
 
   const applicationContainer = new ContainerBuilder()
     .setAccentColor(EMBED_COLOR)
@@ -18599,16 +18512,13 @@ if (interaction.customId === 'organizer_apply_confirm') {
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
             `## ${BADGES.ORGANIZER} CANDIDATURE ORGANISATEUR DE PARTIES\n` +
-`-# **${interaction.user.tag}** (<@${interaction.user.id}>)\n` +
-`-# Souhaite devenir **Organisateur de parties**`
+            `-# **${interaction.user.tag}** (<@${interaction.user.id}>)\n` +
+            `-# Souhaite devenir **Organisateur de parties**`
           )
         )
-
         .setThumbnailAccessory(
-  new ThumbnailBuilder().setURL(
-    avatar.url
-  )
-)
+          new ThumbnailBuilder().setURL(avatar.url)
+        )
     )
 
     .addActionRowComponents(
@@ -18618,37 +18528,21 @@ if (interaction.customId === 'organizer_apply_confirm') {
       )
     );
 
-await sendValorantActivityMessage(interaction.guild, {
-  components: [applicationContainer],
-  ...(avatar.file ? { files: [avatar.file] } : {}),
-  flags: MessageFlags.IsComponentsV2
-});
+  await sendValorantActivityMessage(interaction.guild, {
+    components: [applicationContainer],
+    ...(avatar.file ? { files: [avatar.file] } : {}),
+    flags: MessageFlags.IsComponentsV2
+  });
 
-  return interaction.update({
+  return interaction.editReply({
     components: [
       buildSimpleContainer(
         '✅ Ta candidature a été envoyée'
       )
-    ]
+    ],
+    flags: MessageFlags.IsComponentsV2
   });
 }
-
-
-// ── ANNULER LA CANDIDATURE ORGANISATEUR ──
-if (interaction.customId === 'organizer_apply_cancel') {
-  return interaction.update({
-    components: [
-      buildSimpleContainer(
-        '❌ Candidature annulée'
-      )
-    ]
-  });
-}
-
-if (
-  interaction.customId?.startsWith('organizer_accept_') ||
-  interaction.customId?.startsWith('organizer_refuse_')
-) {
   if (interaction.user.id !== BOT_OWNER_ID) {
     return simpleReply(
       interaction,
