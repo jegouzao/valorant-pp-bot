@@ -12234,14 +12234,6 @@ client.once(Events.ClientReady, async () => {
 await initMongo();
 
 try {
-  await migratePPResultButtons(guild);
-} catch (error) {
-  console.error(
-    '❌ Actualisation des boutons RÉSULTATS :',
-    error
-  );
-}
-try {
   await migrateExistingPPPlayers(guild);
 } catch (err) {
   console.error('❌ Migration des joueurs PP :', err);
@@ -14517,84 +14509,6 @@ const formatPlayers = (players, teamEmoji, small = false) =>
     );
 }
 
-// ===== ACTUALISATION UNIQUE DES BOUTONS RÉSULTATS =====
-
-async function migratePPResultButtons(guild) {
-  const messageId = '1582488658634739755';
-  const migrationKey = `ppResultButtonsV2_${messageId}`;
-
-  if (await getConfigValue(migrationKey, false)) {
-    return;
-  }
-
-  const channel = await guild.channels.fetch(
-    VALORANT_ACTIVITIES_CHANNEL_ID
-  );
-
-  if (!channel?.isTextBased()) {
-    throw new Error('Salon lobby introuvable');
-  }
-
-  const message = await channel.messages.fetch(messageId);
-
-  if (message.author.id !== client.user.id) {
-    throw new Error('Ce message ne provient pas du bot');
-  }
-
-  const components = message.components.map(
-    component => component.toJSON()
-  );
-
-  const container = components.find(component =>
-    component.type === 17 &&
-    component.components?.some(child =>
-      child.type === 9 &&
-      child.components?.some(text =>
-        text.type === 10 &&
-        text.content?.includes('RÉSULTATS')
-      )
-    )
-  );
-
-  if (!container) {
-    throw new Error('Container RÉSULTATS introuvable');
-  }
-
-  const hasResultButtons = container.components.some(
-    component =>
-      component.type === 1 &&
-      component.components?.some(
-        button => button.custom_id === 'pp_relaunch'
-      )
-  );
-
-  if (!hasResultButtons) {
-    throw new Error('Boutons RÉSULTATS introuvables');
-  }
-
-  // Retirer les anciennes rangées de boutons.
-  container.components = container.components.filter(
-    component => component.type !== 1
-  );
-
-  // Ajouter la nouvelle rangée unique.
-  container.components.push(
-    buildPPResultButtons(guild).toJSON()
-  );
-
-  await message.edit({
-    components,
-    allowedMentions: { parse: [] }
-  });
-
-  await setConfigValue(migrationKey, true);
-
-  console.log(
-    `✅ Boutons RÉSULTATS actualisés : ${messageId}`
-  );
-}
-
-// ===== FIN ACTUALISATION UNIQUE =====
 
 function buildPPCreateModal() {
   const modal = new ModalBuilder()
