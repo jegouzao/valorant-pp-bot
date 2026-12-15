@@ -11267,8 +11267,9 @@ return (
   `### ${positionDisplay} ` +
   `${rankEmoji ? `${rankEmoji} ` : ''}` +
   `<@${id}>${getPPCommunityBadge(member)} ` +
+  `${bar}` +
   `**${data.rr || 0}**<:rr_gold:1497395194289455114>` +
-  `${bar}\u00A0\u00A0\u00A0\u00A0\u2063`
+  `\u00A0\u00A0\u00A0\u00A0\u2063`
 );
 });
 
