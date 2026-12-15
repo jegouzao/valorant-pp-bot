@@ -11263,10 +11263,11 @@ const lines = pagePlayers.map(([id, data], idx) => {
 ? EMOJIS.TOP1
     : `#${globalIndex + 1}`;
 
-  return (
-  `### ${positionDisplay} <@${id}> ` +
-  `${rankEmoji ? rankEmoji : ''} ` +
-  `**${data.rr || 0}**${EMOJIS.TEAM} ` +
+return (
+  `### ${positionDisplay} ` +
+  `${rankEmoji ? `${rankEmoji} ` : ''}` +
+  `<@${id}>${getPPCommunityBadge(member)} ` +
+  `**${data.rr || 0}**<:rr:1541125087384829962>` +
   `${bar}\u00A0\u00A0\u00A0\u00A0\u2063`
 );
 });
