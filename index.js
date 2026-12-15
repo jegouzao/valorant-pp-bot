@@ -18543,6 +18543,11 @@ if (interaction.customId === 'apply_organizer') {
     flags: MessageFlags.IsComponentsV2
   });
 }
+
+if (
+  interaction.customId?.startsWith('organizer_accept_') ||
+  interaction.customId?.startsWith('organizer_refuse_')
+) {
   if (interaction.user.id !== BOT_OWNER_ID) {
     return simpleReply(
       interaction,
