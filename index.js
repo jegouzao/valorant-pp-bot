@@ -14391,12 +14391,12 @@ function buildPPResultButtons(guild) {
 
     new ButtonBuilder()
       .setCustomId('toggle_notif_pp')
-      .setLabel('Gérer les notifs')
+      .setLabel('Notifications')
       .setStyle(ButtonStyle.Secondary),
 
     new ButtonBuilder()
       .setCustomId('rank_up')
-      .setLabel('Rank Up')
+      .setLabel('RankUp')
       .setStyle(ButtonStyle.Secondary),
 
     new ButtonBuilder()
@@ -14521,7 +14521,7 @@ const formatPlayers = (players, teamEmoji, small = false) =>
 
 async function migratePPResultButtons(guild) {
   const messageId = '1582488658634739755';
-  const migrationKey = `ppResultButtonsV1_${messageId}`;
+  const migrationKey = `ppResultButtonsV2_${messageId}`;
 
   if (await getConfigValue(migrationKey, false)) {
     return;
