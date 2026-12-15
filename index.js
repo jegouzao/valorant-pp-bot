@@ -488,12 +488,12 @@ const row = new ActionRowBuilder().addComponents(
 
   new ButtonBuilder()
     .setCustomId('change_map')
-    .setLabel('Changer la map')
+    .setLabel('Voter pour changer la map')
     .setStyle(ButtonStyle.Secondary),
 
   new ButtonBuilder()
     .setCustomId('start')
-    .setLabel('Équilibrer les équipes')
+    .setLabel('Lancer l\'équilibrage intelligent')
     .setStyle(ButtonStyle.Secondary),
 
   new ButtonBuilder()
@@ -2043,127 +2043,6 @@ const hasAccess =
   }
 }
 
-function buildGuideContainer() {
-  const row = new ActionRowBuilder().addComponents(
-    new ButtonBuilder()
-      .setCustomId('open_rules')
-      .setLabel('Règlement')
-      .setStyle(ButtonStyle.Secondary),
-
-    new ButtonBuilder()
-      .setCustomId('toggle_notif_pp')
-      .setLabel('Notifications PP')
-      .setStyle(ButtonStyle.Secondary),
-
-    new ButtonBuilder()
-      .setCustomId('rank_up')
-      .setLabel('Rank Up')
-      .setStyle(ButtonStyle.Secondary),
-
-    new ButtonBuilder()
-      .setCustomId('apply_organizer')
-      .setLabel('Devenir organisateur')
-      .setStyle(ButtonStyle.Secondary),
-
-    new ButtonBuilder()
-      .setCustomId('open_ticket')
-      .setLabel('Support')
-      .setStyle(ButtonStyle.Secondary)
-  );
-
-  return new ContainerBuilder()
-    .setAccentColor(EMBED_COLOR)
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `## ${EMOJIS.ORGANIZER} GUIDE — VALORANT PP`
-      )
-    )
-    .addSeparatorComponents(
-      new SeparatorBuilder()
-    )
-    .addMediaGalleryComponents(
-      new MediaGalleryBuilder().addItems(
-        new MediaGalleryItemBuilder()
-          .setURL(BANNERS.onboarding)
-      )
-    )
-    .addSeparatorComponents(
-      new SeparatorBuilder()
-    )
-    .addActionRowComponents(row);
-}
-
-function buildRulesContainer() {
-  return new ContainerBuilder()
-    .setAccentColor(EMBED_COLOR)
-
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `# ${EMOJIS.VALORANT} RÈGLEMENT VALORANT PP\n` +
-        `-# Fonctionnement des parties privées et du classement.`
-      )
-    )
-
-    .addSeparatorComponents(
-      new SeparatorBuilder()
-        .setSpacing(SeparatorSpacingSize.Small)
-    )
-
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `**Règles de participation**\n` +
-        `-# Liberté de jeu, respect des engagements.\n` +
-        `-# Les absences, abandons de partie et fausses déclarations de peak rank sont sanctionnés.\n` +
-        `-# Pour le reste, amusez-vous et profitez des parties.`
-      )
-    )
-
-    .addSeparatorComponents(
-      new SeparatorBuilder()
-        .setSpacing(SeparatorSpacingSize.Small)
-    )
-
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `**Barème des points**\n` +
-        `-# ${RR_EMOJIS.WIN_36}${RR_EMOJIS.RR_ROSE} Victoire — Booster\n` +
-        `-# ${RR_EMOJIS.WIN_33}${RR_EMOJIS.RR_GOLD} Victoire — Tag serveur\n` +
-        `-# ${RR_EMOJIS.WIN_30}${RR_EMOJIS.RR_GREEN} Victoire — Membre standard\n` +
-        `-# ${RR_EMOJIS.LOSS_15}${RR_EMOJIS.RR_RED} Défaite\n` +
-        `-# Les points obtenus déterminent votre position dans le classement mensuel.`
-      )
-    )
-
-    .addSeparatorComponents(
-      new SeparatorBuilder()
-        .setSpacing(SeparatorSpacingSize.Small)
-    )
-
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `**Équilibrage des équipes**\n` +
-        `-# Des équipes équilibrées automatiquement.\n` +
-        `-# Boombot compose les équipes à partir du peak rank renseigné par chaque joueur lors de son inscription.\n` +
-        `-# Votre rang a évolué ?\n` +
-        `-# Utilisez le bouton Rank Up disponible dans le guide pour actualiser votre profil.`
-      )
-    )
-
-    .addSeparatorComponents(
-      new SeparatorBuilder()
-        .setSpacing(SeparatorSpacingSize.Small)
-    )
-
-    .addTextDisplayComponents(
-      new TextDisplayBuilder().setContent(
-        `**Classements mensuels**\n` +
-        `-# ${EMOJIS.TOP1} **Top Leaderboard** : Classement des joueurs selon les RR accumulés durant le mois.\n` +
-        `-# ${EMOJIS.CLIP} **Top Clips** : Retrouvez les meilleurs clips de la communauté.\n` +
-        `-# Les résultats sont publiés dans <#${VALORANT_ACTIVITIES_CHANNEL_ID}>.`
-      )
-    );
-}
-
 function buildPersonalizationPanel() {
   const container = new ContainerBuilder()
     .setAccentColor(EMBED_COLOR);
@@ -2320,66 +2199,7 @@ function buildPPPersonalizationModal(rank) {
     );
 }
 
-async function publishGuidePanel(guild) {
-  const channel = await guild.channels.fetch(
-    SERVER.GUIDE_CHANNEL_ID
-  );
 
-  if (!channel?.isTextBased()) {
-    throw new Error('Salon guide introuvable.');
-  }
-
-  const key = `guidePanel_${guild.id}`;
-  const saved = await getConfigValue(key, null);
-
-  let message = null;
-
-  if (saved?.messageId) {
-    try {
-      message = await channel.messages.fetch(
-        saved.messageId
-      );
-    } catch (error) {
-      if (error.code !== 10008) throw error;
-    }
-  }
-
-  const payload = {
-    components: [buildGuideContainer()],
-    files: [{
-      attachment: path.join(
-        __dirname,
-        'assets',
-        'images',
-        'onboarding.png'
-      ),
-      name: 'onboarding.png'
-    }]
-  };
-
-  if (message) {
-    if (message.author.id !== client.user.id) {
-      throw new Error('Message guide non détenu par Boombot.');
-    }
-
-    await message.edit({
-      ...payload,
-      attachments: []
-    });
-  } else {
-    message = await channel.send({
-      ...payload,
-      flags: MessageFlags.IsComponentsV2
-    });
-  }
-
-  await setConfigValue(key, {
-    channelId: channel.id,
-    messageId: message.id
-  });
-
-  console.log('✅ VALORANT — Guide synchronisé');
-}
 
 async function publishPersonalizationPanel(guild) {
   const channel = await guild.channels.fetch(
@@ -11268,7 +11088,7 @@ return (
   `${rankEmoji ? `${rankEmoji} ` : ''}` +
   `<@${id}>${getPPCommunityBadge(member)} ` +
   `${bar} ` +
-  `**${data.rr || 0}**<:rr_gold:1497395194289455114>` +
+  `**${data.rr || 0}** <:rr_gold:1497395194289455114>` +
   `\u00A0\u00A0\u00A0\u00A0\u2063`
 );
 });
@@ -11623,8 +11443,7 @@ const commands = [
   },
   { name: 'pp', description: 'Créer une partie personnalisée' },
   { name: 'leaderboard', description: 'Afficher le leaderboard', default_member_permissions: PermissionFlagsBits.Administrator.toString() },
-  { name: 'manage', description: 'Gérer les données', default_member_permissions: PermissionFlagsBits.Administrator.toString(), options: [{ name: 'joueur', description: 'Joueur', type: 6, required: true }] },
-  { name: 'guide', description: 'Afficher le guide des parties personnalisées', default_member_permissions: PermissionFlagsBits.Administrator.toString() }
+  { name: 'manage', description: 'Gérer les données', default_member_permissions: PermissionFlagsBits.Administrator.toString(), options: [{ name: 'joueur', description: 'Joueur', type: 6, required: true }] }
 ];
 const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
 rest.put(Routes.applicationGuildCommands(process.env.CLIENT_ID, process.env.GUILD_ID), { body: commands })
@@ -12413,6 +12232,15 @@ client.once(Events.ClientReady, async () => {
   try {
   
 await initMongo();
+
+try {
+  await migratePPResultButtons(guild);
+} catch (error) {
+  console.error(
+    '❌ Actualisation des boutons RÉSULTATS :',
+    error
+  );
+}
 try {
   await migrateExistingPPPlayers(guild);
 } catch (err) {
@@ -12685,18 +12513,6 @@ if (!ticketCategory || ticketCategory.type !== ChannelType.GuildCategory) {
 }
 
 await syncReferralPanels(guild);
-
-// Publication automatique du guide VALORANT
-if (SERVER.GUIDE_CHANNEL_ID) {
-  try {
-    await publishGuidePanel(guild);
-  } catch (error) {
-    console.error(
-      '❌ Initialisation du guide VALORANT :',
-      error.message
-    );
-  }
-}
 
 // Initialisation du classement VALORANT
 if (SERVER.LEADERBOARD_CHANNEL_ID) {
@@ -14564,6 +14380,38 @@ function buildInGameContainer({
     );
 }
 
+function buildPPResultButtons(guild) {
+  return new ActionRowBuilder().addComponents(
+    new ButtonBuilder()
+      .setLabel('Leaderboard')
+      .setStyle(ButtonStyle.Link)
+      .setURL(
+        `https://discord.com/channels/${guild.id}/${SERVER.LEADERBOARD_CHANNEL_ID}`
+      ),
+
+    new ButtonBuilder()
+      .setCustomId('toggle_notif_pp')
+      .setLabel('Gérer les notifs')
+      .setStyle(ButtonStyle.Secondary),
+
+    new ButtonBuilder()
+      .setCustomId('rank_up')
+      .setLabel('Rank Up')
+      .setStyle(ButtonStyle.Secondary),
+
+    new ButtonBuilder()
+      .setCustomId('apply_organizer')
+      .setLabel('Devenir organisateur')
+      .setStyle(ButtonStyle.Secondary),
+
+    new ButtonBuilder()
+      .setCustomId('pp_relaunch')
+      .setLabel('Relancer')
+      .setStyle(ButtonStyle.Success)
+  );
+}
+
+
 // ── Container "Partie terminée" ──
 function buildResultContainer({
   attackers,
@@ -14665,20 +14513,87 @@ const formatPlayers = (players, teamEmoji, small = false) =>
     )
 
     .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setLabel('Voir le classement mensuel du serveur')
-          .setStyle(ButtonStyle.Link)
-          .setURL(
-            `https://discord.com/channels/${guild.id}/${SERVER.LEADERBOARD_CHANNEL_ID}`
-          ),
-
-        new ButtonBuilder()
-          .setCustomId('pp_relaunch')
-          .setLabel('Relancer une partie')
-          .setStyle(ButtonStyle.Secondary)
-      )
+      buildPPResultButtons(guild)
     );
+
+    // ===== ACTUALISATION UNIQUE DES BOUTONS RÉSULTATS =====
+
+async function migratePPResultButtons(guild) {
+  const messageId = '1582488658634739755';
+  const migrationKey = `ppResultButtonsV1_${messageId}`;
+
+  if (await getConfigValue(migrationKey, false)) {
+    return;
+  }
+
+  const channel = await guild.channels.fetch(
+    VALORANT_ACTIVITIES_CHANNEL_ID
+  );
+
+  if (!channel?.isTextBased()) {
+    throw new Error('Salon lobby introuvable');
+  }
+
+  const message = await channel.messages.fetch(messageId);
+
+  if (message.author.id !== client.user.id) {
+    throw new Error('Ce message ne provient pas du bot');
+  }
+
+  const components = message.components.map(
+    component => component.toJSON()
+  );
+
+  const container = components.find(component =>
+    component.type === 17 &&
+    component.components?.some(child =>
+      child.type === 9 &&
+      child.components?.some(text =>
+        text.type === 10 &&
+        text.content?.includes('RÉSULTATS')
+      )
+    )
+  );
+
+  if (!container) {
+    throw new Error('Container RÉSULTATS introuvable');
+  }
+
+  const hasResultButtons = container.components.some(
+    component =>
+      component.type === 1 &&
+      component.components?.some(
+        button => button.custom_id === 'pp_relaunch'
+      )
+  );
+
+  if (!hasResultButtons) {
+    throw new Error('Boutons RÉSULTATS introuvables');
+  }
+
+  // Retirer les anciennes rangées de boutons.
+  container.components = container.components.filter(
+    component => component.type !== 1
+  );
+
+  // Ajouter la nouvelle rangée unique.
+  container.components.push(
+    buildPPResultButtons(guild).toJSON()
+  );
+
+  await message.edit({
+    components,
+    allowedMentions: { parse: [] }
+  });
+
+  await setConfigValue(migrationKey, true);
+
+  console.log(
+    `✅ Boutons RÉSULTATS actualisés : ${messageId}`
+  );
+}
+
+// ===== FIN ACTUALISATION UNIQUE =====
 }
 
 function buildPPCreateModal() {
@@ -18264,20 +18179,6 @@ const validDomain = allowedDomains.some(domain =>
     const isGameOwner = game?.creatorId === interaction.user.id;
     const canManageThisGame = interaction.user.id === BOT_OWNER_ID || isGameOwner;
 
-    // ── /onboarding ──
-    if (interaction.isChatInputCommand() && interaction.commandName === 'guide') {
-  return interaction.reply({
-    components: [buildGuideContainer()],
-    files: [
-      {
-        attachment: path.join(__dirname, 'assets', 'images', 'onboarding.png'),
-        name: 'onboarding.png'
-      }
-    ],
-    flags: MessageFlags.IsComponentsV2
-  });
-}
-
 if (
   interaction.isStringSelectMenu() &&
   interaction.customId === 'rank_up_select'
@@ -18891,13 +18792,6 @@ if (
 return interaction.update({
   components: [resultContainer]
 });
-}
-
-if (interaction.customId === 'open_rules') {
-  return interaction.reply({
-    components: [buildRulesContainer()],
-    flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
-  });
 }
 
 
