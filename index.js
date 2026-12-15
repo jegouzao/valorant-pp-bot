@@ -14515,8 +14515,9 @@ const formatPlayers = (players, teamEmoji, small = false) =>
     .addActionRowComponents(
       buildPPResultButtons(guild)
     );
+}
 
-    // ===== ACTUALISATION UNIQUE DES BOUTONS RÉSULTATS =====
+// ===== ACTUALISATION UNIQUE DES BOUTONS RÉSULTATS =====
 
 async function migratePPResultButtons(guild) {
   const messageId = '1582488658634739755';
@@ -14594,7 +14595,6 @@ async function migratePPResultButtons(guild) {
 }
 
 // ===== FIN ACTUALISATION UNIQUE =====
-}
 
 function buildPPCreateModal() {
   const modal = new ModalBuilder()
