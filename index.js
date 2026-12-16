@@ -4653,13 +4653,6 @@ for (const [label, result] of [
 
     stats += `\n-# Films visionnés : sauvegarde du <t:${timestamp}:d>`;
   }
-    const timestamp = Math.floor(
-      new Date(watched.value.syncedAt).getTime() / 1000
-    );
-
-    stats +=
-      `\n-# Films visionnés : sauvegarde du <t:${timestamp}:d>`;
-  }
 
   if (tracking) {
     const date = new Intl.DateTimeFormat('fr-FR', {
