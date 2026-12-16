@@ -3755,22 +3755,52 @@ const LetterboxdSelection =
   );
 
 async function fetchLetterboxdPage(url) {
-  const response = await fetch(url, {
-    headers: {
-      Accept: 'text/html'
-    },
-    signal: AbortSignal.timeout(
-      LETTERBOXD_CONFIG.requestTimeoutMs
-    )
-  });
+  let lastError;
 
-  if (!response.ok) {
-    throw new Error(
-      `Letterboxd — HTTP ${response.status}`
-    );
+  for (let attempt = 1; attempt <= 3; attempt++) {
+    try {
+      const response = await fetch(url, {
+        headers: {
+          Accept: 'text/html'
+        },
+        signal: AbortSignal.timeout(
+          LETTERBOXD_CONFIG.requestTimeoutMs
+        )
+      });
+
+      if (!response.ok) {
+        const error = new Error(
+          `Letterboxd — HTTP ${response.status} — ${url}`
+        );
+
+        error.status = response.status;
+        throw error;
+      }
+
+      return cheerio.load(await response.text());
+
+    } catch (error) {
+      lastError = error;
+
+      console.warn(
+        `[LETTERBOXD] Tentative ${attempt}/3 —`,
+        url,
+        error.message
+      );
+
+      if ([401, 403, 404, 429].includes(error.status)) {
+        throw error;
+      }
+
+      if (attempt < 3) {
+        await new Promise(resolve =>
+          setTimeout(resolve, 2000 * attempt)
+        );
+      }
+    }
   }
 
-  return cheerio.load(await response.text());
+  throw lastError;
 }
 
 async function fetchLetterboxdList(baseUrl, limit = Infinity) {
@@ -4190,13 +4220,25 @@ if (!profile) {
   );
 }
 
-if (profile) {
 const [watched, watchlist, top500] =
   await Promise.allSettled([
     getLetterboxdWatchedFilms(profile.username),
     getLetterboxdWatchlist(profile.username),
     getLetterboxdTop500()
   ]);
+
+for (const [label, result] of [
+  ['Films visionnés', watched],
+  ['Watchlist', watchlist],
+  ['Top 500', top500]
+]) {
+  if (result.status === 'rejected') {
+    console.error(
+      `[LETTERBOXD] ${profile.username} — ${label} :`,
+      result.reason
+    );
+  }
+}
 
   const watchedSlugs =
     watched.status === 'fulfilled'
