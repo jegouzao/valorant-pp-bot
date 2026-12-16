@@ -3953,6 +3953,99 @@ async function getLetterboxdWatchlist(username) {
 
 const letterboxdWatchedPending = new Map();
 const letterboxdWatchedRetry = new Map();
+const letterboxdRssCache = new Map();
+
+async function getLetterboxdRssFilms(username) {
+  const cached = letterboxdRssCache.get(username);
+
+  if (cached && cached.expiresAt > Date.now()) {
+    return cached.films;
+  }
+
+  const url = `https://letterboxd.com/${username}/rss/`;
+
+  const response = await fetch(url, {
+    headers: {
+      Accept: 'application/rss+xml, application/xml, text/xml'
+    },
+    signal: AbortSignal.timeout(10000)
+  });
+
+  if (!response.ok) {
+    throw new Error(`RSS Letterboxd — HTTP ${response.status}`);
+  }
+
+  const $ = cheerio.load(await response.text(), {
+    xmlMode: true
+  });
+
+  if (!$('rss channel').length) {
+    throw new Error('Flux RSS Letterboxd invalide');
+  }
+
+  const films = new Map();
+
+  $('channel > item').each((_, element) => {
+    const item = $(element);
+
+    const watchedDate = item
+      .find('letterboxd\\:watchedDate')
+      .first()
+      .text()
+      .trim();
+
+    const title = item
+      .find('letterboxd\\:filmTitle')
+      .first()
+      .text()
+      .trim();
+
+    const link = item
+      .children('link')
+      .first()
+      .text()
+      .trim();
+
+    if (!watchedDate || !title || !link) return;
+
+    let target;
+
+    try {
+      target = new URL(link);
+    } catch {
+      return;
+    }
+
+    if (target.origin !== 'https://letterboxd.com') {
+      return;
+    }
+
+    const slug = target.pathname.match(
+      /^\/[^/]+\/film\/([a-z0-9-]+)(?:\/\d+)?\/?$/i
+    )?.[1];
+
+    if (!slug) return;
+
+    films.set(slug, {
+      slug,
+      title,
+      url: `https://letterboxd.com/film/${slug}/`
+    });
+  });
+
+  const result = [...films.values()];
+
+  letterboxdRssCache.set(username, {
+    films: result,
+    expiresAt: Date.now() + 5 * 60 * 1000
+  });
+
+  console.log(
+    `[LETTERBOXD RSS] ${username} — ${result.length} films récupérés`
+  );
+
+  return result;
+}
 
 // ===== IMPORT TEMPORAIRE JE GOUZZ =====
 
@@ -4121,10 +4214,53 @@ async function getLetterboxdWatchedFilms(
         );
       }
 
-      return {
-        ...saved,
-        stale: true
-      };
+if (allowStale) {
+  try {
+    const rssFilms = await getLetterboxdRssFilms(pseudo);
+
+    const merged = new Map(
+      saved.films.map(film => [film.slug, film])
+    );
+
+    let added = 0;
+
+    for (const film of rssFilms) {
+      if (!merged.has(film.slug)) {
+        merged.set(film.slug, film);
+        added++;
+      }
+    }
+
+    saved = {
+      ...saved,
+      films: [...merged.values()],
+      rssSyncedAt: new Date().toISOString()
+    };
+
+    await setConfigValue(key, saved);
+
+    console.log(
+      `[LETTERBOXD RSS] ${pseudo} — ${added} nouveau(x) film(s), ${saved.films.length} au total`
+    );
+
+    return {
+      ...saved,
+      stale: true,
+      rssUpdated: true
+    };
+
+  } catch (error) {
+    console.warn(
+      `[LETTERBOXD RSS] ${pseudo} —`,
+      error.message
+    );
+  }
+}
+
+return {
+  ...saved,
+  stale: true
+};
     })();
 
     letterboxdWatchedPending.set(pseudo, operation);
@@ -4187,7 +4323,8 @@ const letterboxdTrackingQueues = new Map();
 async function syncLetterboxdWatchlistTracking(
   profile,
   watchedSlugs,
-  watchlistFilms
+  watchlistFilms,
+  partialSync = false
 ) {
   const key = {
     guildId: profile.guildId,
@@ -4234,7 +4371,12 @@ async function syncLetterboxdWatchlistTracking(
     }
 
     // Films actuellement présents et non visionnés.
-    const nextPending = [...currentWatchlist].filter(
+    const nextPending = [
+      ...new Set([
+        ...currentWatchlist,
+        ...(partialSync ? pending : [])
+      ])
+    ].filter(
       slug => !watchedSlugs.has(slug)
     );
 
@@ -4450,14 +4592,15 @@ for (const [label, result] of [
 
   if (
     watchedSlugs !== null &&
-    !watched.value.stale &&
+    (!watched.value.stale || watched.value.rssUpdated) &&
     watchlist.status === 'fulfilled'
   ) {
     try {
       tracking = await syncLetterboxdWatchlistTracking(
         profile,
         watchedSlugs,
-        watchlist.value
+        watchlist.value,
+        watched.value.stale
       );
     } catch (error) {
       console.error(
@@ -4492,8 +4635,24 @@ for (const [label, result] of [
 
   if (
     watched.status === 'fulfilled' &&
+    watched.value.rssUpdated
+  ) {
+    const timestamp = Math.floor(
+      new Date(watched.value.rssSyncedAt).getTime() / 1000
+    );
+
+    stats += `\n-# Synchronisation RSS : <t:${timestamp}:R>`;
+
+  } else if (
+    watched.status === 'fulfilled' &&
     watched.value.stale
   ) {
+    const timestamp = Math.floor(
+      new Date(watched.value.syncedAt).getTime() / 1000
+    );
+
+    stats += `\n-# Films visionnés : sauvegarde du <t:${timestamp}:d>`;
+  }
     const timestamp = Math.floor(
       new Date(watched.value.syncedAt).getTime() / 1000
     );
