@@ -4047,41 +4047,6 @@ async function getLetterboxdRssFilms(username) {
   return result;
 }
 
-// ===== IMPORT TEMPORAIRE JE GOUZZ =====
-
-const letterboxdJegouzzExport = [
-  ['American Psycho', '28Vs'],
-  ['Another Day', 'W4Lq'],
-  ['Citizen Kane', '71O'],
-  ['La Haine', '2as8'],
-  ['Tenet', 'leq4'],
-  ['Fight Club', '2a9q'],
-  ['Rear Window', '2a6Q'],
-  ['In the Mood for Love', '29tE'],
-  ['Princess Mononoke', '2b4w'],
-  ['Se7en', '29zs'],
-  ["Kiki's Delivery Service", '1JAY'],
-  ['Inglourious Basterds', '1JzG'],
-  ['Moulin', 'TcO2'],
-  ['Nope', 'sDCe'],
-  ['The Butterfly Effect', '27M0'],
-  ["Ocean's Eleven", '2aZm'],
-  ["Ocean's Twelve", '2aZ2'],
-  ['The Shawshank Redemption', '2aHi'],
-  ['Inception', '1skk'],
-  ['Les Misérables', 'LdqO'],
-  ['Fallen Angels', '1UkW'],
-  ["Ocean's Thirteen", '2aEy'],
-  ['The Brutalist', 'k4BO'],
-  ['Dune', 'fA7G'],
-  ['Dune: Part Two', 'pUfA'],
-  ['The Sixth Sense', '29Js']
-].map(([title, id]) => ({
-  title,
-  url: `https://boxd.it/${id}`
-}));
-
-// ===== FIN EXPORT TEMPORAIRE =====
 
 async function getLetterboxdWatchedFilms(
   username,
@@ -4137,76 +4102,6 @@ async function getLetterboxdWatchedFilms(
           );
         }
       }
-
-      // ===== IMPORT UNIQUE JE GOUZZ =====
-
-      if (!saved && pseudo === 'jegouzz') {
-        try {
-          const films = [];
-
-          for (const entry of letterboxdJegouzzExport) {
-            const response = await fetch(entry.url, {
-              redirect: 'manual',
-              signal: AbortSignal.timeout(8000)
-            });
-
-            const location =
-              response.headers.get('location');
-
-            await response.body?.cancel();
-
-            if (!location) {
-              throw new Error('Lien export non résolu');
-            }
-
-            const target = new URL(location, entry.url);
-
-            const slug = target.pathname.match(
-              /^\/film\/([a-z0-9-]+)\/?$/i
-            )?.[1];
-
-            if (
-              target.origin !== 'https://letterboxd.com' ||
-              !slug
-            ) {
-              throw new Error(
-                'Lien export non canonique : ' + entry.url
-              );
-            }
-
-            films.push({
-              slug,
-              title: entry.title,
-              url: target.href
-            });
-          }
-
-          if (
-            new Set(films.map(f => f.slug)).size !== 26
-          ) {
-            throw new Error('Export incomplet');
-          }
-
-          saved = {
-            films,
-            syncedAt: '2026-12-16T17:36:00Z'
-          };
-
-          await setConfigValue(key, saved);
-
-          console.log(
-            '[LETTERBOXD] Import réussi : 26 films pour jegouzz'
-          );
-
-        } catch (error) {
-          console.error(
-            '[LETTERBOXD] Import export :',
-            error.message
-          );
-        }
-      }
-
-      // ===== FIN IMPORT UNIQUE =====
 
       if (!saved || !Array.isArray(saved.films)) {
         throw new Error(
