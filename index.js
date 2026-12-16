@@ -21306,7 +21306,7 @@ const forbidden =
       );
     }
   }
-
+});
 
 async function handleMemberWelcome(member) {
   const guild = member.guild;
