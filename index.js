@@ -4218,7 +4218,7 @@ if (!profile) {
       .setDivider(true)
       .setSpacing(SeparatorSpacingSize.Small)
   );
-}
+} else {
 
 const [watched, watchlist, top500] =
   await Promise.allSettled([
