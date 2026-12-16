@@ -528,7 +528,6 @@ await registrationMsg.edit(editPayload);
 
 
 const {
-  COMMUNITY_CATEGORY_ID,
   ROLE_VERIFIE,
   ROLE_VALORANT
 } = SERVER;
@@ -607,7 +606,6 @@ const PERSONALIZATION_SESSION_DURATION =
 }, 60 * 1000).unref();
 const {
   AUTO_CREATE_VC_ID,
-  TEMP_VOCAL_CATEGORY_ID,
   WELCOME_CHANNEL_ID,
   VALORANT_ACTIVITIES_CHANNEL_ID
 } = SERVER;
@@ -21149,7 +21147,12 @@ const forbidden =
     }
   }
 
- if (newState.channelId === AUTO_CREATE_VC_ID) {
+  const temporaryVoiceKey = `temporaryVoiceChannels_${guild.id}`;
+
+  if (
+    newState.channelId === AUTO_CREATE_VC_ID &&
+    oldState.channelId !== newState.channelId
+  ) {
     const member = newState.member;
     if (!member) return;
 
@@ -21164,68 +21167,145 @@ const forbidden =
     if (autoCreateLocks.has(member.id)) return;
     autoCreateLocks.set(member.id, true);
 
+    let channel;
+
     try {
       if (member.voice.channelId !== AUTO_CREATE_VC_ID) return;
 
-      const verifiedRoleId = ROLE_VERIFIE;
-      const everyoneRoleId = guild.id;
-
-      const channel = await guild.channels.create({
-        name: `${member.displayName}`,
-        type: 2,
-        parent: TEMP_VOCAL_CATEGORY_ID,
+      channel = await guild.channels.create({
+        name: member.displayName,
+        type: ChannelType.GuildVoice,
+        parent: null,
         permissionOverwrites: [
-          { id: everyoneRoleId, deny: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.Connect] },
           {
-            id: verifiedRoleId,
-            allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.Connect],
-            deny: [PermissionsBitField.Flags.ManageChannels]
+            id: guild.id,
+            deny: [
+              PermissionFlagsBits.ViewChannel,
+              PermissionFlagsBits.Connect
+            ]
+          },
+          {
+            id: ROLE_VERIFIE,
+            allow: [
+              PermissionFlagsBits.ViewChannel,
+              PermissionFlagsBits.Connect,
+              PermissionFlagsBits.Speak
+            ],
+            deny: [
+              PermissionFlagsBits.ManageChannels
+            ]
           },
           {
             id: member.id,
-            allow: [PermissionsBitField.Flags.ViewChannel, PermissionsBitField.Flags.Connect, PermissionsBitField.Flags.ManageChannels]
+            allow: [
+              PermissionFlagsBits.ViewChannel,
+              PermissionFlagsBits.Connect,
+              PermissionFlagsBits.Speak,
+              PermissionFlagsBits.ManageChannels
+            ]
+          },
+          {
+            id: client.user.id,
+            allow: [
+              PermissionFlagsBits.ViewChannel,
+              PermissionFlagsBits.Connect,
+              PermissionFlagsBits.ManageChannels,
+              PermissionFlagsBits.MoveMembers
+            ]
           }
         ]
       });
 
-      const createVC = guild.channels.cache.get(AUTO_CREATE_VC_ID);
-      if (createVC && createVC.parentId === TEMP_VOCAL_CATEGORY_ID) {
-        await channel.setPosition(createVC.rawPosition + 1).catch(() => {});
+      await Config.updateOne(
+        { key: temporaryVoiceKey },
+        { $addToSet: { value: channel.id } },
+        { upsert: true }
+      );
+
+      const createVC = guild.channels.cache.get(
+        AUTO_CREATE_VC_ID
+      );
+
+      if (createVC) {
+        await channel.setPosition(
+          createVC.rawPosition + 1
+        );
       }
 
       if (member.voice.channelId === AUTO_CREATE_VC_ID) {
-        await member.voice.setChannel(channel).catch(() => {});
+        await member.voice.setChannel(channel);
       } else {
-        await channel.delete().catch(() => {});
-      }
-    } finally {
-      setTimeout(() => autoCreateLocks.delete(member.id), 2000);
-    }
+        await channel.delete();
 
-    return;
+        await Config.updateOne(
+          { key: temporaryVoiceKey },
+          { $pull: { value: channel.id } }
+        );
+      }
+
+    } catch (error) {
+      console.error(
+        'Erreur création salon vocal temporaire :',
+        error
+      );
+
+      if (channel && channel.members.size === 0) {
+        await channel.delete().catch(() => {});
+
+        if (!guild.channels.cache.has(channel.id)) {
+          await Config.updateOne(
+            { key: temporaryVoiceKey },
+            { $pull: { value: channel.id } }
+          ).catch(console.error);
+        }
+      }
+
+    } finally {
+      setTimeout(
+        () => autoCreateLocks.delete(member.id),
+        2000
+      );
+    }
   }
 
   const leftChannel = oldState.channel;
 
   if (
+    oldState.channelId !== newState.channelId &&
     leftChannel &&
-    leftChannel.type === 2 &&
-    leftChannel.parentId === TEMP_VOCAL_CATEGORY_ID &&
-leftChannel.members.size === 0 &&
-leftChannel.id !== SERVER.AFK_CHANNEL_ID &&
-leftChannel.id !== SERVER.WAITING_ROOM_ID &&
-leftChannel.id !== AUTO_CREATE_VC_ID &&
-!EXEMPT_VC_IDS.includes(leftChannel.id)
+    leftChannel.type === ChannelType.GuildVoice &&
+    leftChannel.members.size === 0 &&
+    !EXEMPT_VC_IDS.includes(leftChannel.id)
   ) {
     try {
-      await leftChannel.delete().catch(() => {});
-      console.log(`Salon vocal supprimé : ${leftChannel.name}`);
-    } catch (err) {
-      console.error('Erreur lors de la suppression du salon vocal :', err);
+      const temporaryChannels = await getConfigValue(
+        temporaryVoiceKey,
+        []
+      );
+
+      if (
+        Array.isArray(temporaryChannels) &&
+        temporaryChannels.includes(leftChannel.id) &&
+        leftChannel.members.size === 0
+      ) {
+        await leftChannel.delete();
+
+        await Config.updateOne(
+          { key: temporaryVoiceKey },
+          { $pull: { value: leftChannel.id } }
+        );
+
+        console.log(
+          `Salon vocal supprimé : ${leftChannel.name}`
+        );
+      }
+    } catch (error) {
+      console.error(
+        'Erreur suppression salon vocal temporaire :',
+        error
+      );
     }
   }
-});
-
 
 
 async function handleMemberWelcome(member) {
