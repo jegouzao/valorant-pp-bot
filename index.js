@@ -2082,13 +2082,6 @@ function buildPersonalizationPanel() {
     );
   };
 
-  const addCategory = category => {
-    addText(
-      `## ${category.emoji} ${category.label}\n` +
-      `-# ${category.description}`
-    );
-  };
-
   addText(
     '# BUREAU DES PRATIQUES MODERNES\n' +
     '-# Personnalise tes accès selon tes centres d’intérêt.'
@@ -2096,18 +2089,22 @@ function buildPersonalizationPanel() {
 
   addSeparator();
 
+  // Catégories fonctionnelles
   for (const category of PERSONALIZATION_CONFIG.interests) {
-    addCategory(category);
+    addText(
+      `${category.emoji} **${category.label}**\n` +
+      `-# ${category.description}`
+    );
+
+    addSeparator();
   }
 
-
-  addSeparator();
-
-addText('-# EN DÉVELOPPEMENT');
+  // Catégories en développement
+  addText('-# ᴇɴ ᴅᴇᴠᴇʟᴏᴘᴘᴇᴍᴇɴᴛ');
 
   for (const category of PERSONALIZATION_CONFIG.upcoming) {
     addText(
-      `${category.emoji} ${category.label}\n` +
+      `-# ${category.emoji} **${category.label}**\n` +
       `-# ${category.description}`
     );
   }
