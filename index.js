@@ -584,22 +584,22 @@ const PERSONALIZATION_CONFIG = {
     {
       label: 'Studio',
       emoji: '<:studio:1493618464571789554>',
-      description: 'Partage de playlists Spotify et de sessions Jam'
+      description: 'Partage de playlists Spotify et de sessions Jam (en développement)'
     },
     {
       label: 'Agenda culturel',
       emoji: '<:agenda:1583090067843584133>',
-      description: 'Concerts, festivals, expositions'
+      description: 'Concerts, festivals, expositions (à venir)'
     },
     {
       label: 'Alertes transports',
       emoji: '<:transports:1583090091579150408>',
-      description: 'Trains, bus, vols, covoiturages'
+      description: 'Trains, bus, vols, covoiturages (à venir)'
     },
     {
       label: 'Marketplace',
       emoji: '<:marketplace:1583090046217752697>',
-      description: 'Achète, vends et échange au sein du serveur'
+      description: 'Achète, vends et échange au sein du serveur (à venir)'
     }
   ],
 
@@ -2083,8 +2083,7 @@ function buildPersonalizationPanel() {
   };
 
   addText(
-    '# BUREAU DES PRATIQUES MODERNES\n' +
-    '-# Personnalise tes accès selon tes centres d’intérêt.'
+    '# <:bpm:1579904683080814642> BUREAU DES PRATIQUES MODERNES\n'
   );
 
   addSeparator();
@@ -2099,9 +2098,6 @@ function buildPersonalizationPanel() {
     addSeparator();
   }
 
-  // Catégories en développement
-  addText('-# ᴇɴ ᴅᴇᴠᴇʟᴏᴘᴘᴇᴍᴇɴᴛ');
-
   for (const category of PERSONALIZATION_CONFIG.upcoming) {
     addText(
       `-# ${category.emoji} **${category.label}**\n` +
@@ -2115,7 +2111,7 @@ function buildPersonalizationPanel() {
     new ActionRowBuilder().addComponents(
       new ButtonBuilder()
         .setCustomId('personalization_open')
-        .setLabel('Personnaliser mes accès')
+        .setLabel('Personnaliser mes accès aux catégories du serveur')
         .setStyle(ButtonStyle.Secondary)
     )
   );
@@ -2279,7 +2275,9 @@ const newRoles = [
     throw new Error('Un salon d’aides sociales est introuvable');
   }
 
-  await aidCategory.setName('AIDES SOCIALES');
+  if (aidCategory.name !== 'ᴀɪᴅᴇꜱ ꜱᴏᴄɪᴀʟᴇꜱ') {
+  await aidCategory.setName('ᴀɪᴅᴇꜱ ꜱᴏᴄɪᴀʟᴇꜱ');
+}
 
   for (const channel of [aidCategory, ...aidChannels]) {
     await channel.permissionOverwrites.edit(
@@ -2336,18 +2334,24 @@ const newRoles = [
 
   // Préparer les futurs espaces.
   const upcomingSpaces = [
-    ['agenda', 'AGENDA CULTUREL', '┃agenda'],
-    ['transport', 'ALERTES TRANSPORTS', '┃transports'],
-    ['marketplace', 'MARKETPLACE', '┃marketplace']
+    ['agenda', 'ᴀɢᴇɴᴅᴀ ᴄᴜʟᴛᴜʀᴇʟ', '┃agenda', 'AGENDA CULTUREL'],
+    ['transport', 'ᴀʟᴇʀᴛᴇꜱ ᴛʀᴀɴꜱᴘᴏʀᴛꜱ', '┃transports', 'ALERTES TRANSPORTS'],
+    ['marketplace', 'ᴍᴀʀᴋᴇᴛᴘʟᴀᴄᴇ', '┃marketplace', 'MARKETPLACE']
   ];
 
-  for (const [key, categoryName, channelName] of upcomingSpaces) {
+  for (const [key, categoryName, channelName, oldName] of upcomingSpaces) {
     let category = guild.channels.cache.find(
       channel =>
         channel.type === ChannelType.GuildCategory &&
-        channel.name === categoryName
+        (
+          channel.name === categoryName ||
+          channel.name === oldName
+        )
     );
 
+    if (category && category.name !== categoryName) {
+      category = await category.setName(categoryName);
+    }
     if (!category) {
       category = await guild.channels.create({
         name: categoryName,
