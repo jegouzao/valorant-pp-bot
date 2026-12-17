@@ -15471,21 +15471,36 @@ if (
       ? 'Le membre peut désormais compléter son inscription.'
       : 'Le membre a été banni du serveur.';
 
+    const avatar = await getPermanentAvatar(member.user);
+
+    const moderatorName = getModeratorName(
+      interaction.guild,
+      interaction.user
+    );
+
+    const decisionEmoji = '<:decision:1493378253446975619>';
+
     const container = new ContainerBuilder()
-      .setAccentColor(
-        action === 'allow' ? 0x57F287 : 0xED4245
-      )
-      .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(
-          `## ${status}\n` +
-          `-# <@${memberId}>\n` +
-          `-# Décision de <@${interaction.user.id}>\n\n` +
-          description
-        )
+      .setAccentColor(0x242429)
+      .addSectionComponents(
+        new SectionBuilder()
+          .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+              `## ${decisionEmoji} ${status}\n` +
+              `-# **${member.user.tag}** (<@${member.id}>)\n` +
+              `-# Décision de ${moderatorName}`
+            )
+          )
+          .setThumbnailAccessory(
+            new ThumbnailBuilder().setURL(avatar.url)
+          )
       );
 
     await interaction.message.edit({
-      components: [container]
+      components: [container],
+      attachments: [],
+      ...(avatar.file ? { files: [avatar.file] } : {}),
+      allowedMentions: { parse: [] }
     }).catch(console.error);
 
     return interaction.editReply({
