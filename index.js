@@ -553,38 +553,61 @@ const PROMO_CONFIG = {
 const PERSONALIZATION_CONFIG = {
   channelId: SERVER.ONBOARDING_CHANNEL_ID,
 
-interests: [
-  {
-    roleId: ROLE_VALORANT,
-    label: 'VALORANT',
-    emoji: EMOJIS.VALORANT,
-    description: 'Parties personnalisées, classement et clips'
-  },
-  {
-    roleId: SERVER.ROLE_CINEMA,
-    label: 'Septième Art',
-    emoji: EMOJIS.CINEMA,
-    description: 'Cinéma, Letterboxd et watchparties'
-  },
-  {
-    roleId: SERVER.ROLE_SURVEILLANCE,
-    label: 'Surveillance',
-    emoji: '<:surveillance:1579964817400397914>',
-    description: 'Surveillance des annonces en ligne'
-  },
-  {
-    roleId: MUSIC_CONFIG.roleId,
-    label: 'Quatrième Art',
-    emoji: MUSIC_CONFIG.emoji,
-    description: 'Spotify, playlists et sessions Jam'
-  },
-  {
-    roleId: SERVER.ROLE_BONS_PLANS,
-    label: 'Bons plans',
-    emoji: EMOJIS.BONS_PLANS,
-    description: 'Parrainages, codes promotionnels et aides publiques'
+  interests: [
+    {
+      roleId: ROLE_VALORANT,
+      label: 'VALORANT PP',
+      emoji: EMOJIS.VALORANT,
+      description: "Parties 5v5 équilibrées avec l'IA, classement, clips"
+    },
+    {
+      roleId: SERVER.ROLE_CINEMA,
+      label: 'Septième Art',
+      emoji: '<:cinema:1577272813331415111>',
+      description: 'Cinéroulette, suivi Letterboxd, watchparties'
+    },
+    {
+      roleId: SERVER.ROLE_SURVEILLANCE,
+      label: 'Radar',
+      emoji: '<:surveillance:1579964817400397914>',
+      description: "Bots d'alertes Vinted, Leboncoin et eBay"
+    },
+    {
+      roleId: SERVER.ROLE_BONS_PLANS,
+      label: 'Opportunités',
+      emoji: EMOJIS.BONS_PLANS,
+      description: 'Parrainages, promotions, réductions'
+    }
+  ],
+
+  upcoming: [
+    {
+      label: 'Studio',
+      emoji: '<:studio:1493618464571789554>',
+      description: 'Partage de playlists Spotify et de sessions Jam'
+    },
+    {
+      label: 'Agenda culturel',
+      emoji: '<:agenda:1583090067843584133>',
+      description: 'Concerts, festivals, expositions'
+    },
+    {
+      label: 'Alertes transports',
+      emoji: '<:transports:1583090091579150408>',
+      description: 'Trains, bus, vols, covoiturages'
+    },
+    {
+      label: 'Marketplace',
+      emoji: '<:marketplace:1583090046217752697>',
+      description: 'Achète, vends et échange au sein du serveur'
+    }
+  ],
+
+  socialAid: {
+    label: 'Aides sociales',
+    emoji: '<:aides:1570470156302553128>',
+    description: 'Prestations, éligibilité et démarches guidées'
   }
-]
 };
 
 const personalizationLocks = new Set();
@@ -2045,86 +2068,60 @@ function buildPersonalizationPanel() {
   const container = new ContainerBuilder()
     .setAccentColor(EMBED_COLOR);
 
-  const sections = [
-  {
-    emoji: EMOJIS.VALORANT,
-    title: 'VALORANT',
-    details:
-      'Parties privées · Classement RR · Équilibrage automatique · Bibliothèque de clips',
-    description:
-      'Rejoins la communauté VALORANT, participe à des parties personnalisées en 5v5, affronte des joueurs de tous niveaux et progresse dans le classement mensuel.'
-  },
-  {
-    emoji: EMOJIS.CINEMA,
-    title: 'Septième Art',
-    details:
-      'Cinéroulette · Watchlist · Discussions · Watchparties',
-    description:
-      'Découvre de nouveaux films grâce à la roulette Letterboxd, partage tes découvertes et regarde des films avec les autres membres.'
-  },
-  {
-    emoji: '<:surveillance:1579964817400397914>',
-    title: 'Surveillance',
-    details:
-      'Vinted · Leboncoin · eBay · Alertes personnalisées',
-    description:
-      'Crée tes recherches automatisées et reçois les nouvelles annonces correspondant à tes critères dans tes salons privés.'
-  },
-  {
-    emoji: MUSIC_CONFIG.emoji,
-    title: 'Quatrième Art',
-    details:
-      'Spotify · Playlists · Jam',
-    description:
-      'Associe ton profil Spotify, partage tes playlists et écoute de la musique avec les autres membres.'
-  },
-  {
-    emoji: EMOJIS.BONS_PLANS,
-    title: 'Bons plans',
-    details:
-      'Cashback · Parrainages · Codes promotionnels · Aides de l’état et droits',
-    description:
-      'Découvre les offres promotionnelles, les primes de parrainage, les codes de réduction et les aides publiques pour réaliser des économies.'
-  }
-];
+  const addText = content => {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(content)
+    );
+  };
 
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(
-      `# PERSONNALISE TON EXPÉRIENCE\n` +
-      '-# Sélectionne ce qui t’intéresse pour personnaliser les salons et les rôles de ton serveur. Tu pourras modifier tes choix à tout moment.'
-    )
-  );
-
-  for (const section of sections) {
-    container
-      .addSeparatorComponents(
-        new SeparatorBuilder()
-          .setDivider(true)
-          .setSpacing(SeparatorSpacingSize.Small)
-      )
-      .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(
-          `## ${section.emoji} ${section.title}\n` +
-          `-# **${section.details}**\n` +
-          `-# ${section.description}`
-        )
-      );
-  }
-
-  container
-    .addSeparatorComponents(
+  const addSeparator = () => {
+    container.addSeparatorComponents(
       new SeparatorBuilder()
         .setDivider(true)
         .setSpacing(SeparatorSpacingSize.Small)
-    )
-    .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
-        new ButtonBuilder()
-          .setCustomId('personalization_open')
-          .setLabel('Sélectionner les espaces auxquels je souhaite accéder')
-          .setStyle(ButtonStyle.Secondary)
-      )
     );
+  };
+
+  const addCategory = category => {
+    addText(
+      `## ${category.emoji} ${category.label}\n` +
+      `-# ${category.description}`
+    );
+  };
+
+  addText(
+    '# BUREAU DES PRATIQUES MODERNES\n' +
+    '-# Personnalise tes accès selon tes centres d’intérêt.'
+  );
+
+  addSeparator();
+
+  for (const category of PERSONALIZATION_CONFIG.interests) {
+    addCategory(category);
+  }
+
+
+  addSeparator();
+
+addText('-# EN DÉVELOPPEMENT');
+
+  for (const category of PERSONALIZATION_CONFIG.upcoming) {
+    addText(
+      `${category.emoji} ${category.label}\n` +
+      `-# ${category.description}`
+    );
+  }
+
+  addSeparator();
+
+  container.addActionRowComponents(
+    new ActionRowBuilder().addComponents(
+      new ButtonBuilder()
+        .setCustomId('personalization_open')
+        .setLabel('Personnaliser mes accès')
+        .setStyle(ButtonStyle.Secondary)
+    )
+  );
 
   return container;
 }
@@ -2197,7 +2194,201 @@ function buildPPPersonalizationModal(rank) {
     );
 }
 
+async function initializeBPMSpaces(guild) {
+  await guild.roles.fetch();
+  await guild.channels.fetch();
 
+const newRoles = [
+  ['socialAid', 'Conseiller social'],
+  ['agenda', 'Ministre de la culture'],
+  ['transport', 'Ministre des transports'],
+  ['marketplace', 'Marchandeur certifié']
+]; 
+  const roleIds = {};
+
+  for (const [key, name] of newRoles) {
+    const configKey = `bpmRole_${guild.id}_${key}`;
+
+    const savedId = await getConfigValue(
+      configKey,
+      null
+    );
+
+    let role = guild.roles.cache.get(savedId);
+
+    if (!role) {
+      role = guild.roles.cache.find(
+        r => r.name === name && !r.managed
+      );
+    }
+
+    if (!role) {
+      role = await guild.roles.create({
+        name,
+        color: 0x000000,
+        hoist: false,
+        mentionable: false,
+        permissions: [],
+        reason: 'Organisation des espaces BPM'
+      });
+    }
+
+    await setConfigValue(configKey, role.id);
+
+    roleIds[key] = role.id;
+  }
+
+  // Rendre les aides sociales sélectionnables.
+  PERSONALIZATION_CONFIG.socialAid.roleId =
+    roleIds.socialAid;
+
+  if (
+    !PERSONALIZATION_CONFIG.interests.some(
+      interest => interest.roleId === roleIds.socialAid
+    )
+  ) {
+    PERSONALIZATION_CONFIG.interests.push(
+      PERSONALIZATION_CONFIG.socialAid
+    );
+  }
+
+  // Séparation des accès aux aides sociales.
+  const aidCategory = guild.channels.cache.get(
+    SERVER.AIDS_CATEGORY_ID
+  );
+
+  if (
+    !aidCategory ||
+    aidCategory.type !== ChannelType.GuildCategory
+  ) {
+    throw new Error('Catégorie Aides sociales introuvable');
+  }
+
+  const aidIds = Object.entries(SERVER)
+    .filter(([key]) => key.startsWith('AID_'))
+    .map(([, id]) => id);
+
+  const aidChannels = aidIds.map(
+    id => guild.channels.cache.get(id)
+  );
+
+  if (
+    aidChannels.some(
+      channel =>
+        !channel ||
+        channel.type !== ChannelType.GuildText
+    )
+  ) {
+    throw new Error('Un salon d’aides sociales est introuvable');
+  }
+
+  await aidCategory.setName('AIDES SOCIALES');
+
+  for (const channel of [aidCategory, ...aidChannels]) {
+    await channel.permissionOverwrites.edit(
+      guild.id,
+      { ViewChannel: false }
+    );
+
+    await channel.permissionOverwrites.edit(
+      SERVER.ROLE_BONS_PLANS,
+      { ViewChannel: null }
+    );
+
+    await channel.permissionOverwrites.edit(
+      roleIds.socialAid,
+      {
+        ViewChannel: true,
+        ReadMessageHistory: true
+      }
+    );
+  }
+
+  for (const channel of aidChannels) {
+    if (channel.parentId !== aidCategory.id) {
+      await channel.setParent(
+        aidCategory.id,
+        { lockPermissions: false }
+      );
+    }
+  }
+
+  // Studio reste fermé pendant son développement.
+  const studioCategory = guild.channels.cache.get(
+    MUSIC_CONFIG.categoryId
+  );
+
+  if (!studioCategory) {
+    throw new Error('Catégorie Studio introuvable');
+  }
+
+  for (const channel of [
+    studioCategory,
+    ...studioCategory.children.cache.values()
+  ]) {
+    await channel.permissionOverwrites.edit(
+      guild.id,
+      { ViewChannel: false }
+    );
+
+    await channel.permissionOverwrites.edit(
+      MUSIC_CONFIG.roleId,
+      { ViewChannel: false }
+    );
+  }
+
+  // Préparer les futurs espaces.
+  const upcomingSpaces = [
+    ['agenda', 'AGENDA CULTUREL', '┃agenda'],
+    ['transport', 'ALERTES TRANSPORTS', '┃transports'],
+    ['marketplace', 'MARKETPLACE', '┃marketplace']
+  ];
+
+  for (const [key, categoryName, channelName] of upcomingSpaces) {
+    let category = guild.channels.cache.find(
+      channel =>
+        channel.type === ChannelType.GuildCategory &&
+        channel.name === categoryName
+    );
+
+    if (!category) {
+      category = await guild.channels.create({
+        name: categoryName,
+        type: ChannelType.GuildCategory,
+        permissionOverwrites: [
+          {
+            id: guild.id,
+            deny: [PermissionFlagsBits.ViewChannel]
+          },
+          {
+            id: guild.members.me.id,
+            allow: [
+              PermissionFlagsBits.ViewChannel,
+              PermissionFlagsBits.SendMessages,
+              PermissionFlagsBits.ManageChannels
+            ]
+          }
+        ]
+      });
+    }
+
+    const existingChannel = guild.channels.cache.find(
+      channel =>
+        channel.parentId === category.id &&
+        channel.name === channelName
+    );
+
+    if (!existingChannel) {
+      await guild.channels.create({
+        name: channelName,
+        type: ChannelType.GuildText,
+        parent: category.id
+      });
+    }
+  }
+
+  console.log('✅ BPM — Rôles et espaces initialisés');
+}
 
 async function publishPersonalizationPanel(guild) {
   const channel = await guild.channels.fetch(
@@ -12553,7 +12744,8 @@ await restoreLetterboxdVoices(guild);
   );
 }
 try {
-  await publishPersonalizationPanel(guild);
+  await initializeBPMSpaces(guild);
+await publishPersonalizationPanel(guild);
 } catch (error) {
   console.error(
     '❌ Initialisation personnalisation :',
@@ -15008,25 +15200,8 @@ if (
     return;
   }
 
-  const member = await interaction.guild.members.fetch(
-    interaction.user.id
-  );
-
-  if (
-    !member.roles.cache.has(MUSIC_CONFIG.roleId) &&
-    interaction.user.id !== BOT_OWNER_ID
-  ) {
-    return interaction.reply({
-      content:
-        'Tu dois sélectionner l’espace Quatrième Art ' +
-        'dans le panneau de personnalisation.',
-      flags: MessageFlags.Ephemeral
-    });
-  }
-
   return interaction.reply({
-    content:
-      'Cette fonctionnalité musicale est actuellement en cours de configuration.',
+    content: 'Studio est actuellement en développement.',
     flags: MessageFlags.Ephemeral
   });
 }
