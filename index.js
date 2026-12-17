@@ -1551,11 +1551,11 @@ function getPlayerRRDelta(member, isWinner) {
 
 function formatRRDeltaEmoji(delta) {
 if (delta === RR_VALUES.WIN_BOOSTER) {
-  return `${RR_EMOJIS.WIN_36}${RR_EMOJIS.RR_ROSE}`;
+  return ` ${RR_EMOJIS.WIN_36}${RR_EMOJIS.RR_ROSE}`;
 }
 
 if (delta === RR_VALUES.WIN_TAG) {
-  return `${RR_EMOJIS.WIN_33}${RR_EMOJIS.RR_GOLD}`;
+  return ` ${RR_EMOJIS.WIN_33}${RR_EMOJIS.RR_GOLD}`;
 }
 
   if (delta === RR_VALUES.WIN) {
@@ -1799,6 +1799,8 @@ async function applyMatchPoints(gameId, updates) {
 
     const session = await mongoose.startSession();
     let alreadyApplied = false;
+    let rankingBefore = {};
+let rankingAfter = {};
 
 
 
@@ -1813,6 +1815,18 @@ async function applyMatchPoints(gameId, updates) {
           alreadyApplied = true;
           return;
         }
+
+        const beforeDocs = await Points.find({})
+  .session(session)
+  .lean();
+
+rankingBefore = Object.fromEntries(
+  sortLeaderboardPlayers(
+    Object.fromEntries(
+      beforeDocs.map(doc => [doc.userId, doc])
+    )
+  ).map(([id], index) => [id, index + 1])
+);
 
         for (const { userId, delta, isWinner } of updates) {
           await Points.updateOne(
@@ -1834,6 +1848,18 @@ async function applyMatchPoints(gameId, updates) {
           );
         }
 
+const afterDocs = await Points.find({})
+  .session(session)
+  .lean();
+
+rankingAfter = Object.fromEntries(
+  sortLeaderboardPlayers(
+    Object.fromEntries(
+      afterDocs.map(doc => [doc.userId, doc])
+    )
+  ).map(([id], index) => [id, index + 1])
+);
+
         await Config.create(
           [{
             key,
@@ -1841,6 +1867,20 @@ async function applyMatchPoints(gameId, updates) {
   gameId,
   appliedAt: new Date().toISOString(),
   players: ids,
+rankingBefore,
+rankingAfter,
+
+pointsAfter: Object.fromEntries(
+  afterDocs.map(doc => [
+    doc.userId,
+    {
+      rr: doc.rr || 0,
+      games: doc.games || 0,
+      wins: doc.wins || 0,
+      timeouts: doc.timeouts || 0
+    }
+  ])
+),
 
   results: updates.map(update => ({
     userId: update.userId,
@@ -13954,11 +13994,7 @@ async function generatePPPlayerAnnotations(
     ])
   );
 
-  const leaderboard = Object.entries(points)
-    .filter(([, stats]) => stats.games > 0)
-    .sort((a, b) =>
-      b[1].rr - a[1].rr
-    );
+const leaderboard = sortLeaderboardPlayers(points);
 
   const positions = new Map(
     leaderboard.map(([id], index) => [
@@ -14108,7 +14144,7 @@ candidates.push({
     const winStreak =
       historical.winStreak || 0;
 
-    const position = positions.get(id) || 0;
+const position = positions.get(id) || 0;
 
     const titles = champions
       .filter(champion => champion.userId === id)
@@ -14760,6 +14796,272 @@ if (!selected) {
   return annotations;
 }
 
+async function refreshPPResultAnnotations(
+  guild,
+  game,
+  playerIds
+) {
+  const matchKey =
+    `ppAnnotations_${guild.id}_${game.id}`;
+
+const [livePoints, history, stored, matchResult] = await Promise.all([
+  getAllPoints(),
+  getPPHistoricalStats(playerIds),
+  getConfigValue(matchKey, {}),
+  getConfigValue(`matchPointsApplied_${game.id}`, null)
+]);
+
+const hasSnapshot = Boolean(
+  matchResult?.pointsAfter &&
+  matchResult?.rankingBefore &&
+  matchResult?.rankingAfter
+);
+
+const points = hasSnapshot
+  ? matchResult.pointsAfter
+  : livePoints;
+
+  const leaderboard = sortLeaderboardPlayers(points);
+
+  const positions = new Map(
+    leaderboard.map(([id], index) => [id, index + 1])
+  );
+
+  const activityRanking = Object.entries(points)
+    .filter(([, stats]) => stats.games > 0)
+    .sort((a, b) => b[1].games - a[1].games);
+
+  const podiumRR = leaderboard[2]?.[1]?.rr;
+  const leaderRR = leaderboard[0]?.[1]?.rr;
+
+  const bestParticipant = leaderboard.find(
+    ([id]) => playerIds.includes(id)
+  )?.[0];
+
+
+const annotations = new Map();
+
+  for (const id of new Set(playerIds)) {
+    const annotation = stored[id];
+
+    if (!annotation?.text) continue;
+
+    const stats = points[id] || {};
+    const historical = history.get(id) || {};
+
+    const rr = stats.rr || 0;
+    const games = stats.games || 0;
+    const wins = stats.wins || 0;
+const previousPosition = hasSnapshot
+  ? matchResult.rankingBefore[id] || 0
+  : 0;
+
+const position = hasSnapshot
+  ? matchResult.rankingAfter[id] || 0
+  : positions.get(id) || 0;
+
+    let text = annotation.text;
+    let family = annotation.family;
+    let category = annotation.category;
+
+    const rankingText = position
+      ? `${position === 1 ? '1ᵉʳ' : `${position}ᵉ`} du classement mensuel`
+      : '';
+
+    function useRanking() {
+      text = rankingText;
+      family = 'monthly_ranking';
+      category = 'ranking';
+    }
+
+    switch (family) {
+
+case 'podium_gap': {
+  const gap = podiumRR - rr;
+
+  if (position >= 1 && position <= 3) {
+    useRanking();
+
+  } else if (
+    position > 3 &&
+    Number.isFinite(gap) &&
+    gap > 0 &&
+    gap <= 60
+  ) {
+    text = `À ${gap} RR du podium`;
+
+  } else {
+    useRanking();
+  }
+
+  break;
+}
+
+case 'leader_gap': {
+  const gap = leaderRR - rr;
+
+  if (position === 1) {
+    useRanking();
+
+  } else if (
+    position > 1 &&
+    Number.isFinite(gap) &&
+    gap > 0 &&
+    gap <= 90
+  ) {
+    text = `À ${gap} RR de la première place`;
+
+  } else {
+    useRanking();
+  }
+
+  break;
+}
+
+      case 'monthly_ranking':
+        useRanking();
+        break;
+
+      case 'best_ranked_participant':
+        if (id !== bestParticipant) {
+          useRanking();
+        }
+        break;
+
+      case 'winrate': {
+        const winrate = games
+          ? Math.round(wins / games * 100)
+          : 0;
+
+        if (games >= 10 && winrate >= 60) {
+          text = `${winrate} % de victoires ce mois-ci`;
+        } else {
+          useRanking();
+        }
+
+        break;
+      }
+
+      case 'win_streak': {
+        const streak = historical.winStreak || 0;
+
+        if (streak >= 3) {
+          text = `Win streak ×${streak}`;
+        } else {
+          useRanking();
+        }
+
+        break;
+      }
+
+      case 'monthly_wins':
+        text = `${wins} victoires ce mois-ci`;
+        break;
+
+      case 'monthly_games':
+        text = `${ppOrdinal(games)} partie du mois`;
+        break;
+
+      case 'daily_games':
+        if (historical.dailyGames > 0) {
+          text =
+            `${ppOrdinal(historical.dailyGames)} partie de la journée`;
+        }
+        break;
+
+      case 'monthly_days':
+        if (historical.monthlyDays?.size) {
+          text =
+            `${historical.monthlyDays.size} jours de participation ce mois-ci`;
+        }
+        break;
+
+      case 'activity_ranking': {
+        const activityPosition =
+          activityRanking.findIndex(
+            ([userId]) => userId === id
+          ) + 1;
+
+        if (activityPosition === 1) {
+          text = 'Joueur le plus actif du mois';
+
+        } else if (
+          activityPosition >= 2 &&
+          activityPosition <= 5
+        ) {
+          text =
+            'Parmi les 5 joueurs les plus actifs du mois';
+
+        } else {
+          useRanking();
+        }
+
+        break;
+      }
+    }
+
+// Vérifier les évolutions réelles du classement.
+if (
+  hasSnapshot &&
+  annotation.category === 'ranking' &&
+  previousPosition > 0 &&
+  position > 0
+) {
+  const gained = previousPosition - position;
+
+  if (position === 1 && previousPosition > 1) {
+    text = 'Nouveau leader du classement';
+    family = 'leader_entry';
+
+  } else if (position === 1 && previousPosition === 1) {
+    text = 'Conserve la tête du classement';
+    family = 'leader_retained';
+
+  } else if (position <= 3 && previousPosition > 3) {
+    text = 'Intègre le podium';
+    family = 'podium_entry';
+
+  } else if (position > 3 && previousPosition <= 3) {
+    text = 'Quitte le podium';
+    family = 'podium_exit';
+
+  } else if (position <= 3 && gained > 0) {
+    text = `Monte à la ${position}ᵉ place`;
+    family = 'ranking_progress';
+
+  } else if (position <= 3) {
+    text = 'Reste sur le podium';
+    family = 'podium_retained';
+
+  } else if (gained >= 2) {
+    text = `${gained} places gagnées`;
+    family = 'ranking_progress';
+
+  } else if (gained === 1) {
+    text = '1 place gagnée';
+    family = 'ranking_progress';
+  }
+}
+
+    if (!text) {
+      text = `${ppOrdinal(games)} partie du mois`;
+      family = 'monthly_games';
+      category = 'activity';
+    }
+
+    stored[id] = {
+      text,
+      family,
+      category
+    };
+
+    annotations.set(id, text);
+  }
+
+  await setConfigValue(matchKey, stored);
+
+  return annotations;
+}
 
 async function commitPPAnnotationHistory(
   guild,
@@ -21044,6 +21346,23 @@ if (!isTestGame) {
     game.id,
     pointsUpdates
   );
+
+  // Actualiser les annotations après attribution des RR.
+  try {
+    resultAnnotations = await refreshPPResultAnnotations(
+      interaction.guild,
+      game,
+      allPlayers
+    );
+  } catch (error) {
+    console.error(
+      'Erreur actualisation annotations résultats PP :',
+      error
+    );
+
+    // Ne pas afficher des statistiques potentiellement obsolètes.
+    resultAnnotations = new Map();
+  }
 
   await commitPPAnnotationHistory(
   interaction.guild,
