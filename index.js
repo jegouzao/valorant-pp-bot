@@ -2192,7 +2192,7 @@ async function initializeBPMSpaces(guild) {
   await guild.channels.fetch();
 
 const newRoles = [
-  ['socialAid', 'Conseiller social'],
+  ['socialAid', 'Référent aux droits sociaux'],
   ['agenda', 'Ministre de la culture'],
   ['transport', 'Ministre des transports'],
   ['marketplace', 'Marchandeur certifié']
