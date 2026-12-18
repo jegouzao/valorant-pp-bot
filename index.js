@@ -2057,6 +2057,68 @@ async function restoreSpectatorNickname(member) {
 
 const organizerApplicationGrants = new Map();
 
+const organizerApplicationLocks = new Set();
+
+function isPendingOrganizerApplication(message, userId) {
+  if (!message || message.author?.id !== client.user.id) {
+    return false;
+  }
+
+  const targetId = `organizer_accept_${userId}`;
+
+  function containsButton(components) {
+    return (components || []).some(component =>
+      component.customId === targetId ||
+      containsButton(component.components)
+    );
+  }
+
+  return containsButton(message.components);
+}
+
+async function findPendingOrganizerApplication(
+  channel,
+  key,
+  userId
+) {
+  const saved = await getConfigValue(key, null);
+
+  if (saved?.status === 'pending' && saved.messageId) {
+    try {
+      const message = await channel.messages.fetch({
+        message: saved.messageId,
+        force: true
+      });
+
+      if (isPendingOrganizerApplication(message, userId)) {
+        return message;
+      }
+
+    } catch (error) {
+      if (Number(error.code) !== 10008) {
+        throw error;
+      }
+    }
+  }
+
+  const recent = await channel.messages.fetch({
+    limit: 100
+  });
+
+  const pending = recent.find(message =>
+    isPendingOrganizerApplication(message, userId)
+  ) || null;
+
+  if (pending) {
+    await setConfigValue(key, {
+      messageId: pending.id,
+      status: 'pending'
+    });
+  }
+
+  return pending;
+}
+
 const BADGES = {
   TOP1: EMOJIS.TOP1,
   OG: EMOJIS.OG,
@@ -13956,6 +14018,7 @@ const container = await buildLeaderboardContainer({    sorted,
 
   const message = await channel.send({
     components: [container],
+    allowedMentions: { parse: [] },
 
     files: [{
       attachment: path.join(
@@ -13980,7 +14043,27 @@ const container = await buildLeaderboardContainer({    sorted,
   console.log('✅ VALORANT — Classement publié ou restauré');
 }
 
-async function updateleaderboardEmbed() {
+async function notifyPPLeaderboardTop10(channel, msg, sorted) {
+  const ids = sorted.slice(0, 10).map(([id]) => id);
+
+  if (!ids.length) return;
+
+  try {
+    await channel.send({
+      content:
+        '-# [Classement actualisé](' + msg.url + ') · ' +
+        ids.map(id => '<@' + id + '>').join(' '),
+      allowedMentions: {
+        parse: [],
+        users: ids
+      }
+    });
+  } catch (error) {
+    console.error('Erreur notifications TOP 10 PP :', error);
+  }
+}
+
+async function updateleaderboardEmbed({ notifyTop10 = false } = {}) {
   try {
     console.log('🔎 LEADERBOARD — Entrée dans la fonction');
     const leaderboardData = await getConfigValue('leaderboardData', {});
@@ -14027,7 +14110,18 @@ async function updateleaderboardEmbed() {
       }
 
       await initializeLeaderboard(channel.guild);
-      return;
+
+      if (!notifyTop10) return;
+
+      const restored = await getConfigValue('leaderboardData', {});
+
+      if (
+        !restored.messageId ||
+        restored.channelId !== channel.id ||
+        restored.monthKey !== currentMonth
+      ) return;
+
+      msg = await channel.messages.fetch(restored.messageId);
     }
 
     const pointsData = await getAllPoints();
@@ -14054,6 +14148,7 @@ console.log('🔎 LEADERBOARD ÉTAPE 2 — Construction du container');
     if (!msg.flags.has(MessageFlags.IsComponentsV2)) {
       const newMsg = await channel.send({
   components: [container],
+  allowedMentions: { parse: [] },
   files: [
     {
       attachment: path.join(__dirname, 'assets', 'images', 'leaderboard-icon.png'),
@@ -14070,6 +14165,10 @@ console.log('🔎 LEADERBOARD ÉTAPE 2 — Construction du container');
 });
 
       await msg.delete().catch(() => {});
+
+      if (notifyTop10) {
+        await notifyPPLeaderboardTop10(channel, newMsg, sorted);
+      }
 
       console.log('✅ Leaderboard recréé en Components V2');
       return;
@@ -14088,6 +14187,7 @@ const hasLeaderboardIcon = existingAttachments.some(
 
 const editPayload = {
   components: [container],
+  allowedMentions: { parse: [] },
   attachments: existingAttachments.map(file => ({
     id: file.id
   }))
@@ -14113,7 +14213,9 @@ editPayload.files = [
 
 await msg.edit(editPayload);
 
-
+if (notifyTop10) {
+  await notifyPPLeaderboardTop10(channel, msg, sorted);
+}
 
     console.log('✅ Leaderboard mis à jour');
 
@@ -14198,8 +14300,10 @@ function getParisDayKey(date = new Date()) {
   }).format(date);
 }
 
-async function getPPHistoricalStats(playerIds) {
-  const now = new Date();
+async function getPPHistoricalStats(
+  playerIds,
+  now = new Date()
+) {
   const today = getParisDayKey(now);
   const currentMonth = getParisMonthKey(now);
   const currentYear = currentMonth.slice(0, 4);
@@ -14234,7 +14338,8 @@ async function getPPHistoricalStats(playerIds) {
     .filter(record =>
       record &&
       Array.isArray(record.players) &&
-      Number.isFinite(Date.parse(record.appliedAt))
+      Number.isFinite(Date.parse(record.appliedAt)) &&
+Date.parse(record.appliedAt) <= now.getTime()
     )
     .sort((a, b) =>
       Date.parse(a.appliedAt) -
@@ -15241,6 +15346,126 @@ if (!selected) {
   return annotations;
 }
 
+function getPPRankingMovement(
+  previousPosition,
+  position,
+  preferRanking
+) {
+  if (
+    !Number.isInteger(position) ||
+    position < 1
+  ) {
+    return null;
+  }
+
+  const moved = (text, family) => ({
+    text,
+    family,
+    category: 'ranking'
+  });
+
+  // Première entrée dans le classement
+  if (previousPosition === 0) {
+
+    if (position === 1) {
+      return moved(
+        '1ᵉʳ du classement mensuel',
+        'monthly_ranking'
+      );
+    }
+
+    if (position <= 3 || preferRanking) {
+      return moved(
+        `Entre au classement à la ${position}ᵉ place`,
+        'ranking_entry'
+      );
+    }
+
+    return null;
+  }
+
+  if (
+    !Number.isInteger(previousPosition) ||
+    previousPosition < 1
+  ) {
+    return null;
+  }
+
+  const gained = previousPosition - position;
+
+  // Nouveau premier
+  if (position === 1 && previousPosition > 1) {
+    return moved(
+      'Nouveau leader du classement',
+      'leader_entry'
+    );
+  }
+
+  // Entrée dans le podium
+  if (position <= 3 && previousPosition > 3) {
+    return moved(
+      'Intègre le podium',
+      'podium_entry'
+    );
+  }
+
+  // Sortie du podium
+  if (position > 3 && previousPosition <= 3) {
+    return moved(
+      'Quitte le podium',
+      'podium_exit'
+    );
+  }
+
+  // Évolution à l'intérieur du podium
+  if (position <= 3 && gained !== 0) {
+    return moved(
+      gained > 0
+        ? `Monte à la ${position}ᵉ place`
+        : `Recule à la ${position}ᵉ place`,
+      'ranking_progress'
+    );
+  }
+
+  if (!preferRanking) return null;
+
+  if (position === 1) {
+    return moved(
+      'Conserve la tête du classement',
+      'leader_retained'
+    );
+  }
+
+  if (position <= 3) {
+    return moved(
+      'Reste sur le podium',
+      'podium_retained'
+    );
+  }
+
+  if (gained > 0) {
+    return moved(
+      gained === 1
+        ? '1 place gagnée'
+        : `${gained} places gagnées`,
+      'ranking_progress'
+    );
+  }
+
+  if (gained < 0) {
+    const lost = Math.abs(gained);
+
+    return moved(
+      lost === 1
+        ? '1 place perdue'
+        : `${lost} places perdues`,
+      'ranking_regression'
+    );
+  }
+
+  return null;
+}
+
 async function refreshPPResultAnnotations(
   guild,
   game,
@@ -15249,12 +15474,22 @@ async function refreshPPResultAnnotations(
   const matchKey =
     `ppAnnotations_${guild.id}_${game.id}`;
 
-const [livePoints, history, stored, matchResult] = await Promise.all([
+const [livePoints, stored, matchResult] = await Promise.all([
   getAllPoints(),
-  getPPHistoricalStats(playerIds),
   getConfigValue(matchKey, {}),
   getConfigValue(`matchPointsApplied_${game.id}`, null)
 ]);
+
+const matchDate = Number.isFinite(
+  Date.parse(matchResult?.appliedAt)
+)
+  ? new Date(matchResult.appliedAt)
+  : new Date();
+
+const history = await getPPHistoricalStats(
+  playerIds,
+  matchDate
+);
 
 const hasSnapshot = Boolean(
   matchResult?.pointsAfter &&
@@ -15287,9 +15522,19 @@ const points = hasSnapshot
 const annotations = new Map();
 
   for (const id of new Set(playerIds)) {
-    const annotation = stored[id];
-
-    if (!annotation?.text) continue;
+const annotation = id === game.creatorId
+  ? {
+      text: 'Directeur de la rencontre',
+      family: 'director',
+      category: 'organization'
+    }
+  : stored[id]?.text
+    ? stored[id]
+    : {
+        text: '',
+        family: 'monthly_ranking',
+        category: 'ranking'
+      };
 
     const stats = points[id] || {};
     const historical = history.get(id) || {};
@@ -15319,7 +15564,29 @@ const position = hasSnapshot
       category = 'ranking';
     }
 
-    switch (family) {
+switch (family) {
+
+  case 'first_match':
+  case 'new_member':
+    if (
+      games !== 1 ||
+      historical.totalGames !== 1
+    ) {
+      useRanking();
+    }
+    break;
+
+  case 'first_month':
+    if (games !== 1) {
+      useRanking();
+    }
+    break;
+
+  case 'first_year':
+    if (historical.yearlyGames !== 1) {
+      useRanking();
+    }
+    break;
 
 case 'podium_gap': {
   const gap = podiumRR - rr;
@@ -15445,47 +15712,38 @@ case 'leader_gap': {
       }
     }
 
-// Vérifier les évolutions réelles du classement.
-if (
-  hasSnapshot &&
-  annotation.category === 'ranking' &&
-  previousPosition > 0 &&
-  position > 0
-) {
-  const gained = previousPosition - position;
+// Priorité aux changements majeurs du podium.
+if (hasSnapshot && family !== 'director') {
 
-  if (position === 1 && previousPosition > 1) {
-    text = 'Nouveau leader du classement';
-    family = 'leader_entry';
+  const movement = getPPRankingMovement(
+    previousPosition,
+    position,
+    annotation.category === 'ranking'
+  );
 
-  } else if (position === 1 && previousPosition === 1) {
-    text = 'Conserve la tête du classement';
-    family = 'leader_retained';
-
-  } else if (position <= 3 && previousPosition > 3) {
-    text = 'Intègre le podium';
-    family = 'podium_entry';
-
-  } else if (position > 3 && previousPosition <= 3) {
-    text = 'Quitte le podium';
-    family = 'podium_exit';
-
-  } else if (position <= 3 && gained > 0) {
-    text = `Monte à la ${position}ᵉ place`;
-    family = 'ranking_progress';
-
-  } else if (position <= 3) {
-    text = 'Reste sur le podium';
-    family = 'podium_retained';
-
-  } else if (gained >= 2) {
-    text = `${gained} places gagnées`;
-    family = 'ranking_progress';
-
-  } else if (gained === 1) {
-    text = '1 place gagnée';
-    family = 'ranking_progress';
+  if (movement) {
+    ({ text, family, category } = movement);
   }
+}
+
+// Ne pas réutiliser un ancien événement
+// lorsqu'aucune évolution n'est vérifiable.
+
+if (
+  annotation.category === 'ranking' &&
+  !hasSnapshot &&
+  [
+    'ranking_entry',
+    'leader_entry',
+    'leader_retained',
+    'podium_entry',
+    'podium_exit',
+    'podium_retained',
+    'ranking_progress',
+    'ranking_regression'
+  ].includes(family)
+) {
+  useRanking();
 }
 
     if (!text) {
@@ -19707,161 +19965,355 @@ if (interaction.customId === 'rank_up') {
   });
 }
 
-// ── DEVENIR ORGANISATEUR ──
 // ── CANDIDATURE DIRECTE ORGANISATEUR ──
-if (interaction.customId === 'apply_organizer') {
-
-  if (interaction.member.roles.cache.has(ORGANIZER_ROLE_ID)) {
-    return simpleReply(
-      interaction,
-      '❌ Tu es déjà Organisateur de parties'
-    );
-  }
-
-  await interaction.deferReply({
-    flags: MessageFlags.Ephemeral
-  });
-
-  const acceptButton = new ButtonBuilder()
-    .setCustomId(`organizer_accept_${interaction.user.id}`)
-    .setLabel('Accepter')
-    .setStyle(ButtonStyle.Success);
-
-  const refuseButton = new ButtonBuilder()
-    .setCustomId(`organizer_refuse_${interaction.user.id}`)
-    .setLabel('Refuser')
-    .setStyle(ButtonStyle.Danger);
-
-  const avatar = await getPermanentAvatar(
-    interaction.user
-  );
-
-  const applicationContainer = new ContainerBuilder()
-    .setAccentColor(EMBED_COLOR)
-
-    .addSectionComponents(
-      new SectionBuilder()
-        .addTextDisplayComponents(
-          new TextDisplayBuilder().setContent(
-            `## ${BADGES.ORGANIZER} CANDIDATURE ORGANISATEUR DE PARTIES\n` +
-            `-# **${interaction.user.tag}** (<@${interaction.user.id}>)\n` +
-            `-# Souhaite devenir **Organisateur de parties**`
-          )
-        )
-        .setThumbnailAccessory(
-          new ThumbnailBuilder().setURL(avatar.url)
-        )
-    )
-
-    .addActionRowComponents(
-      new ActionRowBuilder().addComponents(
-        acceptButton,
-        refuseButton
-      )
-    );
-
-  await sendValorantActivityMessage(interaction.guild, {
-    components: [applicationContainer],
-    ...(avatar.file ? { files: [avatar.file] } : {}),
-    flags: MessageFlags.IsComponentsV2
-  });
-
-  return interaction.editReply({
-    components: [
-      buildSimpleContainer(
-        '✅ Ta candidature a été envoyée'
-      )
-    ],
-    flags: MessageFlags.IsComponentsV2
-  });
-}
 
 if (
-  interaction.customId?.startsWith('organizer_accept_') ||
-  interaction.customId?.startsWith('organizer_refuse_')
+  interaction.isButton() &&
+  (
+    interaction.customId === 'apply_organizer' ||
+    interaction.customId.startsWith('organizer_accept_') ||
+    interaction.customId.startsWith('organizer_refuse_')
+  )
 ) {
-  if (interaction.user.id !== BOT_OWNER_ID) {
+
+  const isApplication =
+    interaction.customId === 'apply_organizer';
+
+  if (
+    !interaction.inCachedGuild() ||
+    interaction.guildId !== process.env.GUILD_ID
+  ) {
+    return;
+  }
+
+  if (
+    !isApplication &&
+    interaction.user.id !== BOT_OWNER_ID
+  ) {
     return simpleReply(
       interaction,
-      '❌ Seul le propriétaire peut traiter cette candidature'
+      'Seul le propriétaire peut traiter cette candidature.'
     );
   }
 
-  const accepted =
-    interaction.customId?.startsWith('organizer_accept_');
+  const userId = isApplication
+    ? interaction.user.id
+    : interaction.customId.split('_').pop();
 
-  const userId = interaction.customId
-    .replace('organizer_accept_', '')
-    .replace('organizer_refuse_', '');
+  const key =
+    `ppOrganizerApplication_${interaction.guildId}_${userId}`;
 
-  const member = await interaction.guild.members
-    .fetch(userId)
-    .catch(() => null);
-
-  if (!member) {
+  if (organizerApplicationLocks.has(key)) {
     return simpleReply(
       interaction,
-      '❌ Membre introuvable'
+      'Une opération est déjà en cours.'
     );
   }
 
-  if (accepted && !member.roles.cache.has(ORGANIZER_ROLE_ID)) {
-    const key = `${interaction.guild.id}:${member.id}`;
-    const token = Symbol();
+  organizerApplicationLocks.add(key);
 
-    organizerApplicationGrants.set(key, token);
+  try {
 
-    setTimeout(() => {
-      if (organizerApplicationGrants.get(key) === token) {
-        organizerApplicationGrants.delete(key);
+    // ── ENVOI DE LA CANDIDATURE ──
+
+    if (isApplication) {
+
+      await interaction.deferReply({
+        flags: MessageFlags.Ephemeral
+      });
+
+      const member =
+        await interaction.guild.members.fetch(userId);
+
+      if (member.roles.cache.has(ORGANIZER_ROLE_ID)) {
+        return simpleEditReply(
+          interaction,
+          'Tu es déjà Organisateur de parties.'
+        );
       }
-    }, 60_000).unref();
 
-    try {
-      await member.roles.add(
-        ORGANIZER_ROLE_ID,
-        'Candidature Organisateur acceptée'
+      const channel = await interaction.guild.channels.fetch(
+        VALORANT_ACTIVITIES_CHANNEL_ID
       );
-    } catch (error) {
-      if (organizerApplicationGrants.get(key) === token) {
-        organizerApplicationGrants.delete(key);
+
+      const pending =
+        await findPendingOrganizerApplication(
+          channel,
+          key,
+          userId
+        );
+
+      if (pending) {
+        return simpleEditReply(
+          interaction,
+          'Ta candidature est déjà en attente de traitement.'
+        );
       }
 
-      console.error('Erreur attribution du rôle Organisateur :', error);
+      const avatar = await getPermanentAvatar(
+        interaction.user
+      );
 
-      return simpleReply(
+      const applicationContainer = new ContainerBuilder()
+        .setAccentColor(0x242429)
+
+        .addSectionComponents(
+          new SectionBuilder()
+            .addTextDisplayComponents(
+              new TextDisplayBuilder().setContent(
+                `## ${BADGES.ORGANIZER} CANDIDATURE ORGANISATEUR DE PARTIES\n` +
+                `-# **${escapeMarkdown(member.displayName)}** (<@${userId}>)\n` +
+                '-# Souhaite devenir **Organisateur de parties**'
+              )
+            )
+            .setThumbnailAccessory(
+              new ThumbnailBuilder().setURL(avatar.url)
+            )
+        )
+
+        .addActionRowComponents(
+          new ActionRowBuilder().addComponents(
+
+            new ButtonBuilder()
+              .setCustomId(`organizer_accept_${userId}`)
+              .setLabel('Accepter')
+              .setStyle(ButtonStyle.Success),
+
+            new ButtonBuilder()
+              .setCustomId(`organizer_refuse_${userId}`)
+              .setLabel('Refuser')
+              .setStyle(ButtonStyle.Danger)
+
+          )
+        );
+
+      const sent = await sendValorantActivityMessage(
+        interaction.guild,
+        {
+          components: [applicationContainer],
+          ...(avatar.file ? { files: [avatar.file] } : {}),
+          allowedMentions: { parse: [] },
+          flags: MessageFlags.IsComponentsV2
+        }
+      );
+
+      if (!sent) {
+        return simpleEditReply(
+          interaction,
+          'Impossible d’envoyer ta candidature. Réessaie plus tard.'
+        );
+      }
+
+      await setConfigValue(key, {
+        messageId: sent.id,
+        status: 'pending'
+      }).catch(error => {
+        console.error(
+          'Candidature envoyée, sauvegarde impossible :',
+          error
+        );
+      });
+
+      return simpleEditReply(
         interaction,
-        '❌ Impossible d’attribuer le rôle Organisateur.'
+        'Ta candidature a été envoyée.'
       );
     }
-  }
-  const resultContainer = new ContainerBuilder()
-    .setAccentColor(0x242429)
-    .addSectionComponents(
-      new SectionBuilder()
-        .addTextDisplayComponents(
-          new TextDisplayBuilder().setContent(
-            accepted
-              ? `## ${BADGES.ORGANIZER} CANDIDATURE ACCEPTÉE\n` +
-                `-# **${member.user.tag}** (<@${member.id}>)\n` +
-                `-# Est désormais **Organisateur de parties**`
-              : `## ${BADGES.ORGANIZER} CANDIDATURE REFUSÉE\n` +
-                `-# **${member.user.tag}** (<@${member.id}>)\n` +
-                `-# Sa candidature au rôle **Organisateur de parties** a été refusée`
-          )
-        )
-       .setThumbnailAccessory(
-  new ThumbnailBuilder().setURL(
-    `attachment://avatar-${member.id}.png`
-  )
-)
+
+
+    // ── TRAITEMENT DE LA CANDIDATURE ──
+
+    await interaction.deferUpdate();
+
+    const fail = content => interaction.followUp({
+      content,
+      flags: MessageFlags.Ephemeral
+    });
+
+    if (
+      interaction.channelId !== VALORANT_ACTIVITIES_CHANNEL_ID
+    ) {
+      return fail(
+        'Cette candidature ne se trouve pas dans le salon prévu.'
+      );
+    }
+
+    const currentMessage =
+      await interaction.channel.messages.fetch({
+        message: interaction.message.id,
+        force: true
+      });
+
+    if (!isPendingOrganizerApplication(currentMessage, userId)) {
+      return fail(
+        'Cette candidature a déjà été traitée.'
+      );
+    }
+
+    const saved = await getConfigValue(key, null);
+
+    if (
+      saved?.status === 'pending' &&
+      saved.messageId !== currentMessage.id
+    ) {
+      return fail(
+        'Une autre candidature de ce membre est actuellement en attente.'
+      );
+    }
+
+    const accepted =
+      interaction.customId.startsWith('organizer_accept_');
+
+    const member = await interaction.guild.members
+      .fetch(userId)
+      .catch(() => null);
+
+    if (accepted && !member) {
+      return fail(
+        'Membre introuvable. Tu peux toutefois refuser cette candidature.'
+      );
+    }
+
+
+    // ── ATTRIBUTION DU RÔLE ──
+
+    if (
+      accepted &&
+      !member.roles.cache.has(ORGANIZER_ROLE_ID)
+    ) {
+      const grantKey =
+        `${interaction.guild.id}:${userId}`;
+
+      const token = Symbol();
+
+      organizerApplicationGrants.set(grantKey, token);
+
+      setTimeout(() => {
+        if (
+          organizerApplicationGrants.get(grantKey) === token
+        ) {
+          organizerApplicationGrants.delete(grantKey);
+        }
+      }, 60_000).unref();
+
+      try {
+        await member.roles.add(
+          ORGANIZER_ROLE_ID,
+          'Candidature Organisateur acceptée'
+        );
+
+      } catch (error) {
+
+        if (
+          organizerApplicationGrants.get(grantKey) === token
+        ) {
+          organizerApplicationGrants.delete(grantKey);
+        }
+
+        throw error;
+      }
+    }
+
+
+    // ── AFFICHAGE DU RÉSULTAT ──
+
+    const user = member?.user ||
+      await client.users.fetch(userId).catch(() => null);
+
+    const displayName = escapeMarkdown(
+      member?.displayName ||
+      user?.globalName ||
+      user?.username ||
+      'Membre'
     );
 
-return interaction.update({
-  components: [resultContainer]
-});
-}
+    const avatarFile = currentMessage.attachments.find(
+      file => file.name === `avatar-${userId}.png`
+    );
 
+    const resultSection = new SectionBuilder()
+
+      .addTextDisplayComponents(
+        new TextDisplayBuilder().setContent(
+          `## ${BADGES.ORGANIZER} CANDIDATURE ${accepted ? 'ACCEPTÉE' : 'REFUSÉE'}\n` +
+
+          `-# **${displayName}** (<@${userId}>)\n` +
+
+          (
+            accepted
+              ? '-# Est désormais **Organisateur de parties**'
+              : '-# Sa candidature au rôle **Organisateur de parties** a été refusée'
+          )
+        )
+      )
+
+      .setThumbnailAccessory(
+        new ThumbnailBuilder().setURL(
+          avatarFile
+            ? `attachment://${avatarFile.name}`
+            : (
+                user?.displayAvatarURL({ size: 256 }) ||
+                'https://cdn.discordapp.com/embed/avatars/0.png'
+              )
+        )
+      );
+
+    await interaction.editReply({
+
+      components: [
+        new ContainerBuilder()
+          .setAccentColor(0x242429)
+          .addSectionComponents(resultSection)
+      ],
+
+      allowedMentions: { parse: [] }
+    });
+
+    await setConfigValue(key, {
+      messageId: currentMessage.id,
+      status: accepted ? 'accepted' : 'refused'
+    }).catch(error => {
+      console.error(
+        'Décision enregistrée sur Discord, sauvegarde impossible :',
+        error
+      );
+    });
+
+    return;
+
+  } catch (error) {
+
+    console.error(
+      'Erreur candidature organisateur :',
+      error
+    );
+
+    if (!interaction.deferred && !interaction.replied) {
+      return simpleReply(
+        interaction,
+        'Une erreur est survenue. Réessaie plus tard.'
+      );
+    }
+
+    if (isApplication) {
+      return simpleEditReply(
+        interaction,
+        'Une erreur est survenue. Réessaie plus tard.'
+      );
+    }
+
+    return interaction.followUp({
+      content:
+        'Une erreur est survenue pendant le traitement. Vérifie le rôle avant de réessayer.',
+      flags: MessageFlags.Ephemeral
+    });
+
+  } finally {
+
+    organizerApplicationLocks.delete(key);
+
+  }
+}
 
 
 
@@ -21601,12 +22053,13 @@ if (!isTestGame) {
       `⚠️ RR déjà attribués pour la partie ${game.id}`
     );
   }
+
+  await updateleaderboardEmbed({
+    notifyTop10: pointsApplied
+  }).catch(err =>
+    console.error('Erreur update leaderboard après partie :', err)
+  );
 }
-
-
-if (!isTestGame) await updateleaderboardEmbed().catch(err =>
-  console.error('Erreur update leaderboard après partie :', err)
-);
 
 await returnPPMembersToQueue(
   interaction.guild,
