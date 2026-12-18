@@ -12120,7 +12120,7 @@ return (
         `## ${EMOJIS.ORGANIZER} LEADERBOARD ${getLeaderboardMonthLabel()}\n` +
         `-# ᴅᴇʀɴɪᴇʀᴇ ᴍɪꜱᴇ ᴀ ᴊᴏᴜʀ : <t:${Math.floor(Date.now() / 1000)}:R>\n` +
         `-# ᴊᴏᴜᴇᴜʀꜱ ᴘᴀʀᴛɪᴄɪᴘᴀɴᴛꜱ : \`${playerCount}\`\n` +
-        `-# ᴄᴀꜱʜᴘʀɪᴢᴇꜱ ᴅᴜ ᴍᴏɪꜱ : ` +
+        `-# ᴄᴀꜱʜᴘʀɪᴢᴇꜱ : ` +
 `#1 ${cashprizes.leaderboardEmoji || PP_CASHPRIZE_EMOJI} ${formatPPCashprize(cashprizes.leaderboard)} · ` +
 `#2 ${cashprizes.secondEmoji ? cashprizes.secondEmoji + ' ' : ''}${formatPPCashprize(cashprizes.secondPrize)} · ` +
 `#3 ${cashprizes.thirdEmoji ? cashprizes.thirdEmoji + ' ' : ''}${formatPPCashprize(cashprizes.thirdPrize)}`
