@@ -11845,21 +11845,33 @@ const filterActiveOffers = data =>
     )
   );
 
-const saved = await getConfigValue(configKey, {});
+const overrideKeys = Object.values(REFERRAL_OFFERS).map(
+  offer => `referralOverrides_${offer.slug}`
+);
+
+const [saved, rawLinks, rawCodes, overrideDocs] =
+  await Promise.all([
+    getConfigValue(configKey, {}),
+    getConfigValue('referralCustomLinks', {}),
+    getConfigValue('referralCustomCodes', {}),
+    Config.find({ key: { $in: overrideKeys } }).lean()
+  ]);
 
 const messageIds = { ...saved };
+const savedLinks = filterActiveOffers(rawLinks);
+const savedCodes = filterActiveOffers(rawCodes);
 
-const savedLinks = filterActiveOffers(
-  await getConfigValue('referralCustomLinks', {})
+const overridesByKey = new Map(
+  overrideDocs.map(doc => [doc.key, doc.value])
 );
 
-const savedCodes = filterActiveOffers(
-  await getConfigValue('referralCustomCodes', {})
-);
+if (Object.keys(rawLinks || {}).length !== Object.keys(savedLinks).length) {
+  await setConfigValue('referralCustomLinks', savedLinks);
+}
 
-await setConfigValue(configKey, saved);
-await setConfigValue('referralCustomLinks', savedLinks);
-await setConfigValue('referralCustomCodes', savedCodes);
+if (Object.keys(rawCodes || {}).length !== Object.keys(savedCodes).length) {
+  await setConfigValue('referralCustomCodes', savedCodes);
+}
 
 
   for (const [channelName, baseOffer] of Object.entries(REFERRAL_OFFERS)) {
@@ -11867,10 +11879,8 @@ await setConfigValue('referralCustomCodes', savedCodes);
 const isAid = baseOffer.category === 'aides';
 
 
-const overrides = await getConfigValue(
-  `referralOverrides_${baseOffer.slug}`,
-  {}
-);
+const overrides =
+  overridesByKey.get(`referralOverrides_${baseOffer.slug}`) ?? {};
 
 const offer = {
   ...baseOffer,
@@ -12002,8 +12012,10 @@ await message.edit({
         message = await channel.send(payload);
       }
 
-      messageIds[channel.id] = message.id;
-      await setConfigValue(configKey, messageIds);
+      if (messageIds[channel.id] !== message.id) {
+        messageIds[channel.id] = message.id;
+        await setConfigValue(configKey, messageIds);
+      }
 
       console.log(`✅ Fiche synchronisée : ${channelName}`);
     } catch (error) {
@@ -12726,9 +12738,10 @@ const [players, clips] = await Promise.all([
 
 let monthlyWinnersRunning = false;
 
-async function getPendingMonthlyClosure() {
-  const leaderboardData =
-    await getConfigValue('leaderboardData', {});
+async function getPendingMonthlyClosure(leaderboardData = null) {
+  if (!leaderboardData) {
+    leaderboardData = await getConfigValue('leaderboardData', {});
+  }
 
   const currentMonth = getParisMonthKey();
 
@@ -13539,7 +13552,8 @@ setInterval(async () => {
 
   try {
     
-const pendingClosure = await getPendingMonthlyClosure();
+const leaderboardData = await getConfigValue('leaderboardData', {});
+const pendingClosure = await getPendingMonthlyClosure(leaderboardData);
 
 if (pendingClosure) {
   await announceMonthlyWinners(
@@ -13550,7 +13564,9 @@ if (pendingClosure) {
   await announceMonthlyWinners(guild);
 }
 
-await checkMonthlyLeaderboardRollover(guild);
+if (leaderboardData.monthKey !== getParisMonthKey()) {
+  await checkMonthlyLeaderboardRollover(guild);
+}
 
   } catch (err) {
     console.error('❌ Erreur vérification mensuelle :', err);
@@ -15486,8 +15502,7 @@ async function refreshPPResultAnnotations(
   const matchKey =
     `ppAnnotations_${guild.id}_${game.id}`;
 
-const [livePoints, stored, matchResult] = await Promise.all([
-  getAllPoints(),
+const [stored, matchResult] = await Promise.all([
   getConfigValue(matchKey, {}),
   getConfigValue(`matchPointsApplied_${game.id}`, null)
 ]);
@@ -15511,7 +15526,7 @@ const hasSnapshot = Boolean(
 
 const points = hasSnapshot
   ? matchResult.pointsAfter
-  : livePoints;
+  : await getAllPoints();
 
   const leaderboard = sortLeaderboardPlayers(points);
 
