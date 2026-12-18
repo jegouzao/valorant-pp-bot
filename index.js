@@ -2284,33 +2284,6 @@ async function incrementPlayerTimeouts(userId) {
 
 
 
-async function incrementPlayerStats(userId, rrDelta, isWinner) {
-  if (!Number.isFinite(rrDelta)) {
-    throw new Error(
-      `Variation RR invalide pour ${userId} : ${rrDelta}`
-    );
-  }
-
-  return withPointsLock(async () => {
-    await Points.updateOne(
-      { userId },
-      {
-        $inc: {
-          rr: rrDelta,
-          games: 1,
-          wins: isWinner ? 1 : 0
-        }
-      },
-      { upsert: true }
-    );
-
-    await Points.updateOne(
-      { userId, rr: { $lt: 0 } },
-      { $set: { rr: 0 } }
-    );
-  });
-}
-
 
 
 async function applyMatchPoints(gameId, updates) {
@@ -11204,36 +11177,6 @@ console.log('[AIDES] Configurations des 12 fiches chargées.');
 
 
 
-const REFERRAL_LOGO_NAMES = {
-  pmu: 'pmu.png',
-  'pass-culture': 'pass-culture.png'
-};
-
-function getReferralLogo(offer) {
-  const filename =
-    REFERRAL_LOGO_NAMES[offer.slug] ||
-    `${offer.slug}.png`;
-
-  const filePath = path.join(
-    __dirname,
-    'assets',
-    'referrals',
-    filename
-  );
-
-  if (!fs.existsSync(filePath)) {
-    return null;
-  }
-
-  return {
-    url: `attachment://${filename}`,
-    file: new AttachmentBuilder(filePath, {
-      name: filename
-    })
-  };
-}
-
-
 
 
 const REFERRAL_EMOJI_ALIASES = {
@@ -11438,118 +11381,6 @@ async function getReferralEditableOffer(slug) {
 }
 
 
-function addReferralEditButton(container, offer) {
-  return container;
-}
-
-
-function buildReferralEditor(offer) {
-
-  const container = new ContainerBuilder()
-    .setAccentColor(EMBED_COLOR);
-
-  container.addTextDisplayComponents(
-    new TextDisplayBuilder().setContent(
-      `# Modification — ${offer.title}\n` +
-      '-# Modifie les informations et la disponibilité de cette offre.'
-    )
-  );
-
-  container.addSeparatorComponents(
-    new SeparatorBuilder()
-      .setSpacing(SeparatorSpacingSize.Small)
-  );
-
-  const groups = [
-    ['identity', 'information'],
-    ['steps', 'links'],
-    ['status', 'availability']
-  ];
-
-  for (const group of groups) {
-
-    const buttons = group
-      .filter(key =>
-        key !== 'availability' ||
-        offer.category !== 'aides'
-      )
-      .map(key =>
-        new ButtonBuilder()
-          .setCustomId(
-            `refedit_field_${key}_${offer.slug}`
-          )
-          .setLabel(REFERRAL_EDIT_FIELDS[key].title)
-          .setStyle(ButtonStyle.Secondary)
-      );
-
-    if (buttons.length) {
-      container.addActionRowComponents(
-        new ActionRowBuilder()
-          .addComponents(...buttons)
-      );
-    }
-  }
-
-  return container;
-}
-
-
-function buildReferralEditModal(offer, group) {
-
-  const config = REFERRAL_EDIT_FIELDS[group];
-
-  const modal = new ModalBuilder()
-    .setCustomId(
-      `refedit_save_${group}_${offer.slug}`
-    )
-    .setTitle(config.title);
-
-  for (const [key, label, paragraph] of config.fields) {
-
-    let value = offer[key];
-
-    if (key === 'steps') {
-      value = (value || [])
-        .map(([title, detail]) =>
-          `${title || ''} | ${detail || ''}`
-        )
-        .join('\n');
-    }
-
-    const input = new TextInputBuilder()
-      .setCustomId(key)
-      .setLabel(label)
-      .setStyle(
-        paragraph
-          ? TextInputStyle.Paragraph
-          : TextInputStyle.Short
-      )
-      .setRequired(key === 'title')
-      .setMaxLength(paragraph ? 4000 : 500);
-
-    if (value !== null && value !== undefined) {
-      const text = String(value);
-
-      if (text.length) {
-        input.setValue(text);
-      }
-    }
-
-    modal.addComponents(
-      new ActionRowBuilder()
-        .addComponents(input)
-    );
-  }
-
-  return modal;
-}
-
-
-function addReferralEditButton(container, offer) {
-  return container;
-}
-
-
 function buildReferralEditor(offer) {
 
   const container = new ContainerBuilder()
@@ -11726,7 +11557,7 @@ if (!isAid) {
 
 
 
-    return addReferralEditButton(container, offer);
+    return container;
   }
 
   const lines = [
@@ -11846,7 +11677,7 @@ if (!isAid && offer.officialUrl && !offer.referralTermsUrl) {
     new ActionRowBuilder().addComponents(...buttons)
   );
 
-  return addReferralEditButton(container, offer);
+  return container;
 }
 
 
@@ -12417,135 +12248,28 @@ return container;
 
 // ===== Slash Commands =====
 const commands = [
-
   {
-  name: 'Modifier la fiche',
-  type: 3,
-  default_member_permissions: '0'
-},
-
-  
-
-{
-  name: 'parrainage',
-  description: 'Gérer les liens et codes de parrainage',
-  default_member_permissions:
-    PermissionFlagsBits.Administrator.toString(),
-
-  options: [
-    {
-      name: 'lien',
-      description: 'Modifier le lien personnel d’une enseigne',
-      type: 1,
-      options: [
-        {
-  name: 'enseigne',
-  description: 'Rechercher une enseigne parmi les 48 fiches',
-  type: 3,
-  required: true,
-  autocomplete: true
-},
-        {
-          name: 'url',
-          description: 'Lien personnel HTTPS',
-          type: 3,
-          required: true
-        }
-      ]
-    },
-    
-    {
-      name: 'code',
-      description: 'Modifier le code parrain d’une enseigne',
-      type: 1,
-      options: [
-        {
-          name: 'enseigne',
-          description: 'Rechercher une enseigne parmi les 48 fiches',
-          type: 3,
-          required: true,
-          autocomplete: true
-        },
-        {
-          name: 'code',
-          description: 'Code parrain à afficher',
-          type: 3,
-          required: true
-        }
-      ]
-    },
-    {
-      name: 'audit',
-      description: 'Auditer les 48 fiches et leurs liens',
-      type: 1
-    }
-  ]
-},
-
-
-
-  {
-  name: 'closemonth',
-  description: 'Rattraper une clôture mensuelle manquée',
-  default_member_permissions:
-    PermissionFlagsBits.Administrator.toString(),
-  options: [
-    {
-      name: 'confirmation',
-      description: 'Écrire CONFIRMER pour clôturer le mois précédent',
-      type: 3,
-      required: true
-    }
-  ]
-},
-  {
-  name: 'addchampion',
-  description: 'Ajouter un ancien vainqueur au palmarès',
-  default_member_permissions:
-    PermissionFlagsBits.Administrator.toString(),
-
-  options: [
-    {
-      name: 'joueur',
-      description: 'Vainqueur de la saison',
-      type: 6,
-      required: true
-    },
-    {
-      name: 'saison',
-      description: 'Exemple : Août 2026',
-      type: 3,
-      required: true
-    },
-    {
-      name: 'cle',
-      description: 'Exemple : 2026-08',
-      type: 3,
-      required: true
-    }
-  ]
-},
-  {
-  name: 'resetseason',
-  description: 'Réinitialiser les statistiques de la saison',
-  default_member_permissions: PermissionFlagsBits.Administrator.toString(),
-  options: [
-    {
-      name: 'confirmation',
-      description: 'Écrire CONFIRMER pour réinitialiser',
-      type: 3,
-      required: true
-    }
-  ]
-},
-  {
-    name: 'surveillance',
-    description: 'Créer et gérer mes recherches d’annonces'
+    name: 'Modifier la fiche',
+    type: 3,
+    default_member_permissions: '0'
   },
-  { name: 'pp', description: 'Créer une partie personnalisée' },
-  { name: 'leaderboard', description: 'Afficher le leaderboard', default_member_permissions: PermissionFlagsBits.Administrator.toString() },
-  { name: 'manage', description: 'Gérer les données', default_member_permissions: PermissionFlagsBits.Administrator.toString(), options: [{ name: 'joueur', description: 'Joueur', type: 6, required: true }] }
+  {
+    name: 'manage',
+    description: 'Gérer les statistiques d’un joueur',
+    default_member_permissions:
+      PermissionFlagsBits.Administrator.toString(),
+    options: [
+      {
+        name: 'joueur',
+        description: 'Joueur à gérer',
+        type: 6,
+        required: true
+      }
+    ]
+  }
 ];
+
+
 const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
 rest.put(Routes.applicationGuildCommands(process.env.CLIENT_ID, process.env.GUILD_ID), { body: commands })
   .then(() => console.log('✅ Slash commands enregistrées'))
@@ -14049,23 +13773,66 @@ await updateleaderboardEmbed();
   }
 }
 
+let leaderboardInitializationPromise = null;
+
 async function initializeLeaderboard(guild) {
+  if (leaderboardInitializationPromise) {
+    return leaderboardInitializationPromise;
+  }
+
+  leaderboardInitializationPromise =
+    performLeaderboardInitialization(guild);
+
+  try {
+    return await leaderboardInitializationPromise;
+  } finally {
+    leaderboardInitializationPromise = null;
+  }
+}
+
+async function performLeaderboardInitialization(guild) {
   const saved = await getConfigValue(
     'leaderboardData',
     {}
   );
 
-  // Préserver le classement déjà configuré.
-  if (saved.messageId && saved.channelId) {
+  // Ne pas interférer avec une clôture mensuelle en attente.
+  if (
+    saved.monthKey &&
+    saved.monthKey !== getParisMonthKey()
+  ) {
     return;
   }
 
   const channel = await guild.channels.fetch(
-    SERVER.LEADERBOARD_CHANNEL_ID
+    saved.channelId || SERVER.LEADERBOARD_CHANNEL_ID
   );
 
   if (!channel?.isTextBased()) {
     throw new Error('Salon classement introuvable.');
+  }
+
+  if (saved.messageId && saved.channelId) {
+    try {
+      const existing = await channel.messages.fetch(
+        saved.messageId
+      );
+
+      if (existing.author.id !== client.user.id) {
+        throw new Error(
+          'Le message du classement n’appartient pas à Boombot.'
+        );
+      }
+
+      return;
+
+    } catch (error) {
+      // Recréer uniquement si Discord confirme
+      // que le message n'existe plus.
+      if (Number(error.code) !== 10008) {
+        throw error;
+      }
+    }
   }
 
   const pointsData = await getAllPoints();
@@ -14106,12 +13873,13 @@ async function initializeLeaderboard(guild) {
   });
 
   await setConfigValue('leaderboardData', {
+    ...saved,
     messageId: message.id,
     channelId: channel.id,
-    monthKey: getParisMonthKey()
+    monthKey: saved.monthKey || getParisMonthKey()
   });
 
-  console.log('✅ VALORANT — Classement initial créé');
+  console.log('✅ VALORANT — Classement publié ou restauré');
 }
 
 async function updateleaderboardEmbed() {
@@ -14149,15 +13917,18 @@ async function updateleaderboardEmbed() {
       return;
     }
 
-    const msg = await channel.messages
-      .fetch(leaderboardData.messageId)
-      .catch(err => {
-        console.error('❌ Impossible de fetch le message leaderboard :', err);
-        return null;
-      });
+    let msg;
 
-    if (!msg) {
-      console.log('❌ Message leaderboard introuvable');
+    try {
+      msg = await channel.messages.fetch(
+        leaderboardData.messageId
+      );
+    } catch (error) {
+      if (Number(error.code) !== 10008) {
+        throw error;
+      }
+
+      await initializeLeaderboard(channel.guild);
       return;
     }
 
@@ -15881,26 +15652,6 @@ const formatPlayers = (players, teamEmoji, small = false) =>
       buildPPResultButtons(guild)
     );
 }
-
-
-function buildPPCreateModal() {
-  const modal = new ModalBuilder()
-    .setCustomId('pp_create_modal')
-    .setTitle('Créer une partie personnalisée');
-
-  const codeInput = new TextInputBuilder()
-    .setCustomId('valorant_code')
-    .setLabel('Code de groupe Valorant')
-    .setStyle(TextInputStyle.Short)
-    .setRequired(true)
-    .setMinLength(6)
-    .setMaxLength(6);
-
-  modal.addComponents(
-    new ActionRowBuilder().addComponents(codeInput)
-  );
-
-  return modal;}
 
 // ===== Interaction Handler =====
 client.on('interactionCreate', async (interaction) => {
@@ -18634,36 +18385,6 @@ if (
 
 if (interaction.inGuild()) {
 
-  // Commande principale
-  
-if (
-  interaction.isChatInputCommand() &&
-  interaction.commandName === 'surveillance'
-) {
-  if (
-    !interaction.memberPermissions?.has(
-      PermissionFlagsBits.Administrator
-    )
-  ) {
-    return interaction.reply({
-      content: 'Seuls les administrateurs peuvent publier ou actualiser le panneau de surveillance.',
-      flags: MessageFlags.Ephemeral
-    });
-  }
-
-  await interaction.deferReply({
-    flags: MessageFlags.Ephemeral
-  });
-
-  const message = await publishWatchPublicPanel(
-    interaction.guild
-  );
-
-  return interaction.editReply(
-    `Panneau public de surveillance installé ou actualisé : ${message.url}`
-  );
-}
-
 
   // Sélection de la plateforme
   if (
@@ -19279,261 +19000,11 @@ if (action === 'resume') {
   }
 }
 
-
-
-    // Autocomplétion de toutes les enseignes de parrainage
-    if (
-      interaction.isAutocomplete() &&
-      interaction.commandName === 'parrainage'
-    ) {
-      const focused = interaction.options.getFocused(true);
-
-      if (focused.name !== 'enseigne') {
-        return interaction.respond([]);
-      }
-
-      const search = String(focused.value || '')
-        .toLowerCase()
-        .normalize('NFD')
-        .replace(/[\u0300-\u036f]/g, '');
-
-      const results = Object.entries(REFERRAL_OFFERS)
-        .filter(([key, offer]) => {
-          const label = `${offer.title} ${offer.slug} ${offer.category}`
-            .toLowerCase()
-            .normalize('NFD')
-            .replace(/[\u0300-\u036f]/g, '');
-
-          return label.includes(search);
-        })
-        .sort((a, b) =>
-          a[1].title.localeCompare(b[1].title, 'fr')
-        )
-        .slice(0, 25)
-        .map(([key, offer]) => ({
-          name: offer.title.slice(0, 100),
-          value: key
-        }));
-
-      return interaction.respond(results);
-    }
-
-
-
-
   const MOD_ROLE_ID = ORGANIZER_ROLE_ID;
 const VERIFIED_ROLE_ID = ROLE_VERIFIE;
 
     const isMod = interaction.member?.roles?.cache?.has(MOD_ROLE_ID);
     const isVerified = interaction.member?.roles?.cache?.has(VERIFIED_ROLE_ID);
-
-    
-if (
-  interaction.isChatInputCommand() &&
-  interaction.commandName === 'parrainage'
-) {
-  if (!interaction.memberPermissions?.has(PermissionFlagsBits.Administrator)) {
-    return interaction.reply({
-      content: 'Commande réservée aux administrateurs.',
-      flags: MessageFlags.Ephemeral
-    });
-  }
-
-  
-const action = interaction.options.getSubcommand(true);
-
-if (action === 'audit') {
-  await interaction.deferReply({
-    flags: MessageFlags.Ephemeral
-  });
-
-  const savedLinks = await getConfigValue('referralCustomLinks', {});
-  const savedCodes = await getConfigValue('referralCustomCodes', {});
-
-  const stats = {
-    total: 0,
-    liensPerso: 0,
-    codes: 0,
-    inscriptions: 0,
-    officiels: 0,
-    boutonsGrises: 0,
-    conditionsManquantes: 0
-  };
-
-  const problems = [];
-  const fallbacks = [];
-
-  for (const [key, offer] of Object.entries(REFERRAL_OFFERS)) {
-    stats.total++;
-
-    const isAid = offer.category === 'aides';
-    const personalUrl = isAid ? null : (savedLinks[key] || offer.url);
-    const code = isAid ? null : (savedCodes[key] || offer.referralCode);
-
-    if (personalUrl) stats.liensPerso++;
-    if (code) stats.codes++;
-
-    if (!isAid && !personalUrl && offer.signupUrl) {
-      stats.inscriptions++;
-    }
-
-    if (offer.officialUrl) stats.officiels++;
-
-    const mainUrl = isAid
-      ? offer.officialUrl
-      : (personalUrl || offer.signupUrl || offer.officialUrl);
-
-    if (!mainUrl) {
-      stats.boutonsGrises++;
-      problems.push(`🔴 ${offer.title} : bouton principal désactivé`);
-    } else if (!isAid && !personalUrl && !offer.signupUrl) {
-      fallbacks.push(`🟡 ${offer.title} : utilise la page officielle`);
-    }
-
-    if (!offer.officialUrl) {
-      stats.conditionsManquantes++;
-      problems.push(`🔴 ${offer.title} : conditions officielles absentes`);
-    }
-  }
-
-  const lines = [
-    '## 🔎 AUDIT DES PARRAINAGES',
-    '',
-    `**Fiches analysées :** ${stats.total}`,
-    `**Liens personnels :** ${stats.liensPerso}`,
-    `**Codes parrain :** ${stats.codes}`,
-    `**Liens d'inscription de secours :** ${stats.inscriptions}`,
-    `**Liens officiels :** ${stats.officiels}`,
-    `**Boutons principaux désactivés :** ${stats.boutonsGrises}`,
-    `**Conditions officielles manquantes :** ${stats.conditionsManquantes}`,
-    '',
-    '### ❌ Problèmes détectés',
-    problems.length ? problems.join('\n') : 'Aucun problème détecté.',
-    '',
-    '### ⚠️ Liens de secours',
-    fallbacks.length ? fallbacks.join('\n') : 'Aucun.',
-    '',
-    '-# Audit en lecture seule : aucune donnée modifiée.'
-  ];
-
-  const report = lines.join('\n');
-
-  if (report.length <= 1900) {
-    return interaction.editReply({ content: report });
-  }
-
-  const attachment = Buffer.from(report, 'utf8');
-
-  return interaction.editReply({
-    content: '📋 Rapport complet de l’audit :',
-    files: [{
-      attachment,
-      name: 'audit-parrainages.txt'
-    }]
-  });
-}
-
-const enseigne = interaction.options.getString('enseigne', true);
-
-
-  if (!REFERRAL_OFFERS[enseigne]) {
-    return interaction.reply({
-      content: 'Enseigne non configurée.',
-      flags: MessageFlags.Ephemeral
-    });
-  }
-
-  if (action === 'code') {
-    const code = interaction.options.getString('code', true).trim();
-
-    if (!/^[a-zA-Z0-9_-]{2,80}$/.test(code)) {
-      return interaction.reply({
-        content: 'Code invalide : 2 à 80 caractères (lettres, chiffres, _ ou -).',
-        flags: MessageFlags.Ephemeral
-      });
-    }
-
-    await interaction.deferReply({
-      flags: MessageFlags.Ephemeral
-    });
-
-    const codes = await getConfigValue('referralCustomCodes', {});
-    codes[enseigne] = code;
-
-    await setConfigValue('referralCustomCodes', codes);
-    await syncReferralPanels(interaction.guild);
-
-    return interaction.editReply({
-      content: `Code enregistré et panneaux synchronisés pour ${enseigne}.`
-    });
-  }
-
-  const rawUrl = interaction.options.getString('url', true).trim();
-
-  let parsed;
-  try {
-    parsed = new URL(rawUrl);
-  } catch {}
-
-
-const REFERRAL_ALLOWED_DOMAINS = {
-  '┃boursobank': ['boursobank.com', 'bour.so'],
-  '┃fortuneo': ['fortuneo.fr'],
-  '┃revolut': ['revolut.com'],
-
-  '┃trade-republic': ['traderepublic.com', 'trade.re'],
-  '┃trading212': ['trading212.com'],
-  '┃finary': ['finary.com'],
-
-  '┃coinbase': ['coinbase.com'],
-  '┃swissborg': ['swissborg.com'],
-
-  '┃igraal': ['igraal.com', 'igraal.fr'],
-  '┃joko': ['hellojoko.app.link'],
-
-  '┃winamax': ['winamax.fr'],
-  '┃betclic': ['betclic.fr', 'betclic.onelink.me'],
-  '┃unibet': ['unibet.fr'],
-  '┃pmu': ['pmu.fr'],
-  '┃betsson': ['betsson.fr']
-};
-const hostname = parsed?.hostname?.toLowerCase();
-
-const allowedDomains = REFERRAL_ALLOWED_DOMAINS[enseigne] || [];
-
-const validDomain = allowedDomains.some(domain =>
-  hostname === domain ||
-  hostname?.endsWith(`.${domain}`)
-);
-
-
-  if (
-    parsed?.protocol !== 'https:' ||
-    !validDomain ||
-    rawUrl.length > 1500 ||
-    parsed.username ||
-    parsed.password
-  ) {
-    return interaction.reply({
-      content: `Lien invalide : utilise une URL HTTPS officielle correspondant à ${enseigne}.`,
-      flags: MessageFlags.Ephemeral
-    });
-  }
-
-  await interaction.deferReply({
-    flags: MessageFlags.Ephemeral
-  });
-
-  const links = await getConfigValue('referralCustomLinks', {});
-  links[enseigne] = rawUrl;
-
-  await setConfigValue('referralCustomLinks', links);
-  await syncReferralPanels(interaction.guild);
-
-  return interaction.editReply({
-    content: `Lien enregistré et synchronisation lancée pour ${enseigne}.`
-  });
-}
 
     function findGame(interaction) {
       if (interaction.isStringSelectMenu() && interaction.customId?.startsWith('spectate_select_')) {
@@ -20502,248 +19973,6 @@ await member.voice.setChannel(vc);
       }
     }
 
-
-
-    // ── COMMANDES SLASH ──
-    if (interaction.isChatInputCommand() && interaction.commandName === 'pp') {
-  if (!isMod) {
-  return simpleReply(
-    interaction,
-    '⛔ Seuls les Organisateurs de parties peuvent créer une partie.'
-  );
-}
-
-      const modal = new ModalBuilder().setCustomId('pp_create_modal').setTitle('Créer une partie personnalisée');
-      const valorantCodeInput = new TextInputBuilder()
-        .setCustomId('valorant_code')
-        .setLabel('Code de groupe Valorant')
-        .setStyle(TextInputStyle.Short)
-        .setRequired(true)
-        .setMinLength(6)
-        .setMaxLength(6);
-
-      modal.addComponents(new ActionRowBuilder().addComponents(valorantCodeInput));
-      return interaction.showModal(modal);
-    }
-
-    if (
-  interaction.isChatInputCommand() &&
-  interaction.commandName === 'closemonth'
-) {
-  if (
-    !interaction.memberPermissions?.has(
-      PermissionFlagsBits.Administrator
-    )
-  ) {
-    return simpleReply(
-      interaction,
-      '❌ Commande réservée aux administrateurs.'
-    );
-  }
-
-  if (
-    interaction.options.getString('confirmation') !== 'CONFIRMER'
-  ) {
-    return simpleReply(
-      interaction,
-      '❌ Écris exactement CONFIRMER.'
-    );
-  }
-
-  await interaction.deferReply({
-    flags: MessageFlags.Ephemeral
-  });
-
-  try {
-    const guild = interaction.guild;
-
-    if (!guild) {
-      return interaction.editReply(
-        '❌ Serveur introuvable.'
-      );
-    }
-
-    const data = await getConfigValue(
-      'leaderboardData',
-      {}
-    );
-
-    const currentMonth = getParisMonthKey();
-
-    if (!data.monthKey) {
-      return interaction.editReply(
-        '❌ Aucun mois associé au leaderboard.'
-      );
-    }
-
-    if (data.monthKey >= currentMonth) {
-      return interaction.editReply(
-        'ℹ️ Aucune clôture en retard.'
-      );
-    }
-
-    const closingMonth = data.monthKey;
-
-    // Sauvegarder les données avant toute annonce.
-    const snapshot = await saveMonthlySnapshot(
-      guild,
-      closingMonth
-    );
-
-    if (!snapshot) {
-      throw new Error('Snapshot introuvable');
-    }
-
-    // Publier les gagnants manquants.
-    await announceMonthlyWinners(
-      guild,
-      closingMonth
-    );
-
-    // Vérifier que les annonces sont terminées.
-    const announcedMonth = await getConfigValue(
-      'monthlyWinnersLastAnnouncement',
-      null
-    );
-
-    if (announcedMonth !== closingMonth) {
-      return interaction.editReply(
-        '⚠️ Clôture incomplète. ' +
-        'Les statistiques sont conservées. ' +
-        'Vérifie les logs avant de réessayer.'
-      );
-    }
-
-    // Créer le classement du nouveau mois.
-    await checkMonthlyLeaderboardRollover(guild);
-
-    const updatedData = await getConfigValue(
-      'leaderboardData',
-      {}
-    );
-
-    if (updatedData.monthKey !== currentMonth) {
-      return interaction.editReply(
-        '⚠️ Gagnants annoncés, mais création ' +
-        'du nouveau classement non confirmée. ' +
-        'Vérifie les logs.'
-      );
-    }
-
-    return interaction.editReply(
-      `✅ Clôture de ${closingMonth} terminée.\n` +
-      `🏆 Annonces traitées.\n` +
-      `📊 Leaderboard ${currentMonth} initialisé.`
-    );
-
-  } catch (err) {
-    console.error('❌ Erreur closemonth :', err);
-
-    return interaction.editReply(
-      '❌ Erreur pendant la clôture. ' +
-      'Vérifie les logs avant de relancer.'
-    );
-  }
-}
-
-    if (
-      interaction.isChatInputCommand() &&
-      interaction.commandName === 'resetseason'
-    ) {
-      if (
-        !interaction.memberPermissions?.has(
-          PermissionFlagsBits.Administrator
-        )
-      ) {
-        return simpleReply(
-          interaction,
-          '❌ Commande réservée aux administrateurs.'
-        );
-      }
-      if (
-        interaction.options.getString('confirmation') !== 'CONFIRMER'
-      ) {
-        return simpleReply(
-          interaction,
-          '❌ Réinitialisation annulée. Écris exactement CONFIRMER.'
-        );
-      }
-      await interaction.deferReply({
-  flags:
-    MessageFlags.Ephemeral |
-    MessageFlags.IsComponentsV2
-});
-
-      try {
-        const result = await withPointsLock(async () => {
-        const backupKey = `manualResetBackup_${Date.now()}`;
-
-const playersBackup = await Points.find({}).lean();
-
-await setConfigValue(backupKey, {
-  createdAt: new Date().toISOString(),
-  players: playersBackup.map(player => ({
-    userId: player.userId,
-    rr: player.rr ?? 0,
-    games: player.games ?? 0,
-    wins: player.wins ?? 0,
-    timeouts: player.timeouts ?? 0
-  }))
-});
-
-const savedBackup = await getConfigValue(backupKey);
-
-if (
-  !savedBackup ||
-  !Array.isArray(savedBackup.players) ||
-  savedBackup.players.length !== playersBackup.length
-) {
-  throw new Error('Sauvegarde non vérifiée : reset annulé');
-}
-
-const result = await Points.updateMany(
-  {},
-  {
-    $set: {
-      rr: 0,
-      games: 0,
-      wins: 0,
-      timeouts: 0
-    }
-  }
-);
-
-console.log(`💾 Sauvegarde du reset : ${backupKey}`);
-
-const leaderboardData =
-  await getConfigValue('leaderboardData', {});
-
-
-await setConfigValue('leaderboardData', {
-  ...leaderboardData,
-  monthKey: getParisMonthKey()
-});
-
-return result;
-});
-
-await updateleaderboardEmbed();
-
-
-        return simpleEditReply(
-  interaction,
-  `✅ Nouvelle saison initialisée\n` +
-`Joueurs réinitialisés : **${result.modifiedCount ?? 0}**`
-);
-      } catch (err) {
-        console.error('Erreur resetseason :', err);
-        return simpleEditReply(
-  interaction,
-  '❌ Impossible de réinitialiser la saison'
-);
-      }
-    }
-
     // ── RELANCE : demander un NOUVEAU code, sans réutiliser l'ancien ──
 if (interaction.isButton() && interaction.customId === 'pp_relaunch') {
   const authorized = interaction.user.id === BOT_OWNER_ID ||
@@ -20770,13 +19999,16 @@ if (interaction.isButton() && interaction.customId === 'pp_relaunch') {
     // ── MODAL SUBMIT ──
 if (
   interaction.isModalSubmit() &&
-  (interaction.customId === 'pp_create_modal' || interaction.customId === 'pp_relaunch_modal')
+  interaction.customId === 'pp_relaunch_modal'
 ) {
-  const isRelaunch = interaction.customId === 'pp_relaunch_modal';
-  if (isRelaunch) {
-    const authorized = interaction.user.id === BOT_OWNER_ID ||
-      interaction.member?.roles?.cache?.has(ORGANIZER_ROLE_ID);
-    if (!authorized) return simpleReply(interaction, '⛔ Seuls les organisateurs peuvent relancer une partie.');
+  const authorized = interaction.user.id === BOT_OWNER_ID ||
+    interaction.member?.roles?.cache?.has(ORGANIZER_ROLE_ID);
+
+  if (!authorized) {
+    return simpleReply(
+      interaction,
+      '⛔ Seuls les organisateurs peuvent relancer une partie.'
+    );
   }
 
   if (interaction.replied || interaction.deferred) return;
@@ -22222,109 +21454,89 @@ await setConfigValue(`ppTest_${game.id}`, false);
       }
     }
 
-if (
-  interaction.isChatInputCommand() &&
-  interaction.commandName === 'addchampion'
-) {
-  await interaction.deferReply({
-  flags:
-    MessageFlags.Ephemeral |
-    MessageFlags.IsComponentsV2
-});
 
-  const targetUser =
-    interaction.options.getUser('joueur');
-
-  const seasonLabel =
-    interaction.options.getString('saison');
-
-  const seasonKey =
-    interaction.options.getString('cle');
-
-  if (!/^\d{4}-\d{2}$/.test(seasonKey)) {
-    return simpleEditReply(
-      interaction,
-      '❌ La clé doit être au format **AAAA-MM** — exemple : `2026-08`'
-    );
-  }
-
-  const member = await interaction.guild.members
-    .fetch(targetUser.id)
-    .catch(() => null);
-
-  if (!member) {
-    return simpleEditReply(
-      interaction,
-      '❌ Ce joueur n’est plus présent sur le serveur.'
-    );
-  }
-
-  await saveSeasonChampion({
-    seasonKey,
-    seasonLabel,
-    userId: targetUser.id
-  });
-
-  if (!member.roles.cache.has(WINNER_ROLE_ID)) {
-    await member.roles.add(
-      WINNER_ROLE_ID,
-      `Vainqueur — ${seasonLabel}`
-    ).catch(() => {});
-  }
-
-  return simpleEditReply(
-    interaction,
-    `🏆 **${targetUser.username}** a été ajouté au palmarès — **${seasonLabel}**.`
-  );
-}
-
-
-
-    if (interaction.isChatInputCommand() && interaction.commandName === 'manage') {
-      const targetUser = interaction.options.getUser('joueur');
-      const userStats = await getPlayerPoints(targetUser.id);
-
-      const manageContainer = new ContainerBuilder()
-  .setAccentColor(EMBED_COLOR)
-
-  .addSectionComponents(
-    new SectionBuilder()
-      .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(
-          `## ${EMOJIS.ORGANIZER} GESTION DE ${targetUser.username.toUpperCase()}\n` +
-          `-# ʀʀ ᴀᴄᴛᴜᴇʟ : **${userStats.rr} RR**\n` +
-          `-# ᴘᴀʀᴛɪᴇꜱ ᴊᴏᴜᴇᴇꜱ : **${userStats.games}**\n` +
-          `-# ᴠɪᴄᴛᴏɪʀᴇꜱ : **${userStats.wins}**\n` +
-          `-# ᴜᴛɪʟɪꜱᴇ ʟᴇꜱ ʙᴏᴜᴛᴏɴꜱ ᴄɪ-ᴅᴇꜱꜱᴏᴜꜱ ᴘᴏᴜʀ ɢᴇʀᴇʀ ᴄᴇ ᴊᴏᴜᴇᴜʀ`
+    if (
+      interaction.isChatInputCommand() &&
+      interaction.commandName === 'manage'
+    ) {
+      if (
+        !interaction.memberPermissions?.has(
+          PermissionFlagsBits.Administrator
         )
-      )
-      .setThumbnailAccessory(
-        new ThumbnailBuilder().setURL(
-          targetUser.displayAvatarURL({
-            extension: 'png',
-            size: 256
-          })
-        )
-      )
-  )
+      ) {
+        return simpleReply(
+          interaction,
+          '❌ Commande réservée aux administrateurs.'
+        );
+      }
 
-  .addSeparatorComponents(
-    new SeparatorBuilder()
-      .setSpacing(SeparatorSpacingSize.Large)
-  );
+      const targetUser =
+        interaction.options.getUser('joueur');
 
-      const row = new ActionRowBuilder().addComponents(
-        new ButtonBuilder().setCustomId(`manage_add_${targetUser.id}`).setLabel('+ Ajouter RR').setStyle(ButtonStyle.Success),
-        new ButtonBuilder().setCustomId(`manage_remove_${targetUser.id}`).setLabel('- Retirer RR').setStyle(ButtonStyle.Danger),
-        new ButtonBuilder().setCustomId(`manage_reset_${targetUser.id}`).setLabel('🔄 Réinitialiser').setStyle(ButtonStyle.Secondary)
+      const targetMember =
+        interaction.options.getMember('joueur');
+
+      const userStats = await getPlayerPoints(
+        targetUser.id
       );
 
-      manageContainer.addActionRowComponents(row);
+      const displayName = escapeMarkdown(
+        targetMember?.displayName ||
+        targetUser.globalName ||
+        targetUser.username
+      );
+
+      const manageContainer = new ContainerBuilder()
+        .setAccentColor(0x242429)
+        .addSectionComponents(
+          new SectionBuilder()
+            .addTextDisplayComponents(
+              new TextDisplayBuilder().setContent(
+                `## ${BADGES.ORGANIZER} GESTION DU JOUEUR\n` +
+                `-# **${displayName}** (<@${targetUser.id}>)\n` +
+                `-# RR : **${userStats.rr ?? 0}** · Parties : **${userStats.games ?? 0}**\n` +
+                `-# Victoires : **${userStats.wins ?? 0}**`
+              )
+            )
+            .setThumbnailAccessory(
+              new ThumbnailBuilder().setURL(
+                targetUser.displayAvatarURL({
+                  extension: 'png',
+                  size: 256
+                })
+              )
+            )
+        )
+        .addSeparatorComponents(
+          new SeparatorBuilder()
+            .setSpacing(SeparatorSpacingSize.Small)
+        )
+        .addActionRowComponents(
+          new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setCustomId(`manage_add_${targetUser.id}`)
+              .setLabel('+ RR')
+              .setStyle(ButtonStyle.Success),
+
+            new ButtonBuilder()
+              .setCustomId(`manage_remove_${targetUser.id}`)
+              .setLabel('− RR')
+              .setStyle(ButtonStyle.Secondary),
+
+            new ButtonBuilder()
+              .setCustomId(`manage_reset_${targetUser.id}`)
+              .setLabel('Réinitialiser')
+              .setStyle(ButtonStyle.Danger)
+          )
+        );
 
       return interaction.reply({
-  components: [manageContainer],
-  flags: MessageFlags.Ephemeral | MessageFlags.IsComponentsV2
-});
+        components: [manageContainer],
+        allowedMentions: { parse: [] },
+        flags:
+          MessageFlags.Ephemeral |
+          MessageFlags.IsComponentsV2
+      });
     }
 
 
@@ -22348,47 +21560,6 @@ if (
       if (!member?.roles?.cache) return false;
       return Object.values(RANK_ROLES).some(roleId => member.roles.cache.has(roleId));
     }
-
-
-    if (interaction.isChatInputCommand() && interaction.commandName === 'leaderboard') {
-
-  await interaction.deferReply({
-  flags:
-    MessageFlags.Ephemeral |
-    MessageFlags.IsComponentsV2
-});
-
-  const container = buildLeaderboardContainer({
-    sorted: [],
-
-    guildMembersCache: null,
-    playerCount: 0
-  });
-
-  const msg = await interaction.channel.send({
-  components: [container],
-  files: [
-    {
-      attachment: path.join(__dirname, 'assets', 'images', 'leaderboard-icon.png'),
-      name: 'leaderboard-icon.png'
-    }
-  ],
-  flags: MessageFlags.IsComponentsV2
-});
-
-  await setConfigValue('leaderboardData', {
-  messageId: msg.id,
-  channelId: interaction.channel.id,
-  monthKey: getParisMonthKey()
-});
-
-  await updateleaderboardEmbed();
-
- return simpleEditReply(
-  interaction,
-  '✅ Leaderboard créé dans ce salon.'
-);
-}
 
 
     // ── Gestion du modal MANAGE ──
@@ -23989,6 +23160,37 @@ const warning = await message.channel.send({
 
   } catch (err) {
     console.error('Erreur modération salon rejoindre :', err);
+  }
+});
+
+client.on('messageDelete', async message => {
+  if (
+    message.channelId !== SERVER.LEADERBOARD_CHANNEL_ID ||
+    !message.guild
+  ) {
+    return;
+  }
+
+  try {
+    const saved = await getConfigValue(
+      'leaderboardData',
+      {}
+    );
+
+    if (
+      saved.messageId !== message.id ||
+      saved.channelId !== message.channelId
+    ) {
+      return;
+    }
+
+    await initializeLeaderboard(message.guild);
+
+  } catch (error) {
+    console.error(
+      '❌ Restauration du leaderboard supprimé :',
+      error
+    );
   }
 });
 
