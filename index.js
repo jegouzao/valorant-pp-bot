@@ -12176,12 +12176,6 @@ if (ephemeralPagination && totalPages > 1) {
 }
 
 async function buildClipsLeaderboardContainer(guild) {
-
-  const cashprizes = await getConfigValue(
-    `ppCashprize_${getParisMonthKey()}`,
-    {}
-  );
-
   const monthKey =
     getParisMonthKey();
 
@@ -12252,8 +12246,7 @@ const headerSection =
       new TextDisplayBuilder().setContent(
         `## ${EMOJIS.ORGANIZER} CLIPS DU MOIS ${smallMonthLabel}\n` +
         `-# ᴅᴇʀɴɪᴇʀᴇ ᴍɪꜱᴇ ᴀ ᴊᴏᴜʀ : <t:${Math.floor(Date.now() / 1000)}:R>\n` +
-        `-# ᴊᴏᴜᴇᴜʀꜱ ᴘᴀʀᴛɪᴄɪᴘᴀɴᴛꜱ : \`${participantCount}\`\n` +
-        `-# ᴄᴀꜱʜᴘʀɪᴢᴇ ᴅᴜ ᴍᴏɪꜱ : ${cashprizes.clipsEmoji || PP_CASHPRIZE_EMOJI} ${formatPPCashprize(cashprizes.clips)}`
+        `-# ᴊᴏᴜᴇᴜʀꜱ ᴘᴀʀᴛɪᴄɪᴘᴀɴᴛꜱ : \`${participantCount}\``
       )
     )
     .setThumbnailAccessory(
@@ -15793,10 +15786,8 @@ client.on('interactionCreate', async (interaction) => {
         .setTitle('Cashprize du mois');
 
 for (const [id, label, value] of [
-  ['leaderboard', 'Classement PP', prizes.leaderboard],
-  ['leaderboard_emoji', 'Emoji du classement PP', prizes.leaderboardEmoji],
-  ['clips', 'Clips du mois', prizes.clips],
-  ['clips_emoji', 'Emoji des clips', prizes.clipsEmoji]
+  ['leaderboard', 'Cashprize du mois', prizes.leaderboard],
+  ['leaderboard_emoji', 'Emoji du cashprize', prizes.leaderboardEmoji]
 ]) {
         const input = new TextInputBuilder()
           .setCustomId(id)
@@ -15846,12 +15837,7 @@ const leaderboardEmoji = await resolvePPCashprizeEmoji(
   interaction.fields.getTextInputValue('leaderboard_emoji')
 );
 
-const clipsEmoji = await resolvePPCashprizeEmoji(
-  interaction.guild,
-  interaction.fields.getTextInputValue('clips_emoji')
-);
-
-if (!leaderboardEmoji || !clipsEmoji) {
+if (!leaderboardEmoji) {
   return simpleEditReply(
     interaction,
     'Emoji introuvable. Utilise un ID d’emoji du serveur ou de Boombot.'
@@ -15868,10 +15854,7 @@ if (month !== getParisMonthKey()) {
 await setConfigValue(`ppCashprize_${month}`, {
   leaderboard: interaction.fields
     .getTextInputValue('leaderboard').trim(),
-  leaderboardEmoji,
-  clips: interaction.fields
-    .getTextInputValue('clips').trim(),
-  clipsEmoji
+  leaderboardEmoji
 });
 
       await updateleaderboardEmbed();
