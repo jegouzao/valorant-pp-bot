@@ -12212,10 +12212,11 @@ const paginationRow = new ActionRowBuilder().addComponents(
 
 if (!ephemeralPagination) {
   paginationRow.addComponents(
-    new ButtonBuilder()
-      .setCustomId('leaderboard_clips')
-      .setLabel('Clips du mois')
-      .setStyle(ButtonStyle.Secondary)
+new ButtonBuilder()
+  .setCustomId('leaderboard_clips')
+  .setEmoji({ id: '1493378552941252788' })
+  .setLabel('Clips du mois')
+  .setStyle(ButtonStyle.Secondary)
   );
 }
 
