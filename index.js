@@ -66,6 +66,7 @@ const {
   PermissionFlagsBits,
   PermissionsBitField,
     StringSelectMenuBuilder,
+UserSelectMenuBuilder,
   escapeMarkdown,
   ContainerBuilder,
   TextDisplayBuilder,
@@ -11937,7 +11938,58 @@ await guild.members.fetch(id).catch(err => {
 }
 
 // ── Embed Leaderboard ──
-function buildLeaderboardContainer({
+const PP_CASHPRIZE_EMOJI =
+  '<:Cashprize:1469100224289968242>';
+
+  async function resolvePPCashprizeEmoji(guild, value) {
+  const input = String(value ?? '').trim();
+
+  if (!input) return PP_CASHPRIZE_EMOJI;
+
+  const id = /^\d{17,20}$/.test(input)
+    ? input
+    : input.match(/^<a?:[a-zA-Z0-9_]+:(\d{17,20})>$/)?.[1];
+
+  if (!id) return null;
+
+  if (id === '1469100224289968242') {
+    return PP_CASHPRIZE_EMOJI;
+  }
+
+  let emoji = findAvailableEmoji(
+    guild,
+    item => item.id === id
+  );
+
+  if (!emoji) {
+    await Promise.allSettled([
+      guild.emojis.fetch(),
+      guild.client.application.emojis.fetch()
+    ]);
+
+    emoji = findAvailableEmoji(
+      guild,
+      item => item.id === id
+    );
+  }
+
+  if (!emoji || emoji.available === false) return null;
+
+  return `<${emoji.animated ? 'a' : ''}:${emoji.name}:${emoji.id}>`;
+}
+
+function formatPPCashprize(value) {
+  const cleaned = String(value ?? '').trim();
+
+  return cleaned
+    ? escapeMarkdown(toSmallCaps(cleaned))
+        .replace(/@/g, '＠')
+        .replace(/</g, '＜')
+        .replace(/>/g, '＞')
+    : 'ᴀ ᴅᴇꜰɪɴɪʀ';
+}
+
+async function buildLeaderboardContainer({
   sorted,
   guildMembersCache,
   playerCount,
@@ -11946,17 +11998,10 @@ function buildLeaderboardContainer({
   ephemeralPagination = false
 }) {
 
-  if (!sorted.length) {
-    return new ContainerBuilder()
-      .setAccentColor(EMBED_COLOR)
-
-      .addTextDisplayComponents(
-        new TextDisplayBuilder().setContent(
-          `## ${EMOJIS.ORGANIZER} LEADERBOARD\n` +
-          `-# ᴄᴀʟᴄᴜʟ ᴇɴ ᴄᴏᴜʀꜱ…`
-        )
-      );
-  }
+  const cashprizes = await getConfigValue(
+    `ppCashprize_${getParisMonthKey()}`,
+    {}
+  );
 
   const maxRR = Math.max(
   1,
@@ -12035,7 +12080,7 @@ return (
         `## ${EMOJIS.ORGANIZER} LEADERBOARD ${getLeaderboardMonthLabel()}\n` +
         `-# ᴅᴇʀɴɪᴇʀᴇ ᴍɪꜱᴇ ᴀ ᴊᴏᴜʀ : <t:${Math.floor(Date.now() / 1000)}:R>\n` +
         `-# ᴊᴏᴜᴇᴜʀꜱ ᴘᴀʀᴛɪᴄɪᴘᴀɴᴛꜱ : \`${playerCount}\`\n` +
-        `-# ᴄᴀꜱʜᴘʀɪᴢᴇ ᴅᴜ ᴍᴏɪꜱ : ${EMOJIS.GAME} ᴀ ᴅᴇꜰɪɴɪʀ`
+        `-# ᴄᴀꜱʜᴘʀɪᴢᴇ ᴅᴜ ᴍᴏɪꜱ : ${cashprizes.leaderboardEmoji || PP_CASHPRIZE_EMOJI} ${formatPPCashprize(cashprizes.leaderboard)}`
 
       )
     )
@@ -12049,6 +12094,14 @@ return (
   new SeparatorBuilder()
     .setSpacing(SeparatorSpacingSize.Large)
 );
+
+  if (!lines.length) {
+    container.addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '-# Aucun joueur classé ce mois-ci.'
+      )
+    );
+  }
 
   for (let i = 0; i < lines.length; i++) {
   container.addTextDisplayComponents(
@@ -12124,6 +12177,11 @@ if (ephemeralPagination && totalPages > 1) {
 
 async function buildClipsLeaderboardContainer(guild) {
 
+  const cashprizes = await getConfigValue(
+    `ppCashprize_${getParisMonthKey()}`,
+    {}
+  );
+
   const monthKey =
     getParisMonthKey();
 
@@ -12195,7 +12253,7 @@ const headerSection =
         `## ${EMOJIS.ORGANIZER} CLIPS DU MOIS ${smallMonthLabel}\n` +
         `-# ᴅᴇʀɴɪᴇʀᴇ ᴍɪꜱᴇ ᴀ ᴊᴏᴜʀ : <t:${Math.floor(Date.now() / 1000)}:R>\n` +
         `-# ᴊᴏᴜᴇᴜʀꜱ ᴘᴀʀᴛɪᴄɪᴘᴀɴᴛꜱ : \`${participantCount}\`\n` +
-        `-# ᴄᴀꜱʜᴘʀɪᴢᴇ ᴅᴜ ᴍᴏɪꜱ : ${EMOJIS.GAME} ᴀ ᴅᴇꜰɪɴɪʀ`
+        `-# ᴄᴀꜱʜᴘʀɪᴢᴇ ᴅᴜ ᴍᴏɪꜱ : ${cashprizes.clipsEmoji || PP_CASHPRIZE_EMOJI} ${formatPPCashprize(cashprizes.clips)}`
       )
     )
     .setThumbnailAccessory(
@@ -12246,7 +12304,7 @@ if (!lines.length) {
 return container;
 }
 
-// ===== Slash Commands =====
+// ===== Commandes contextuelles =====
 const commands = [
   {
     name: 'Modifier la fiche',
@@ -12254,18 +12312,16 @@ const commands = [
     default_member_permissions: '0'
   },
   {
-    name: 'manage',
-    description: 'Gérer les statistiques d’un joueur',
+    name: 'Gérer le classement',
+    type: 3,
     default_member_permissions:
-      PermissionFlagsBits.Administrator.toString(),
-    options: [
-      {
-        name: 'joueur',
-        description: 'Joueur à gérer',
-        type: 6,
-        required: true
-      }
-    ]
+      PermissionFlagsBits.Administrator.toString()
+  },
+  {
+    name: 'Configurer le cashprize',
+    type: 3,
+    default_member_permissions:
+      PermissionFlagsBits.Administrator.toString()
   }
 ];
 
@@ -13654,7 +13710,7 @@ console.log(
 
         await saveMonthlyRolloverState(sourceMonth, state);
 
-        const container = buildLeaderboardContainer({
+        const container = await buildLeaderboardContainer({
           sorted: [],
           guildMembersCache: guild.members.cache,
           playerCount: 0
@@ -13849,8 +13905,7 @@ async function performLeaderboardInitialization(guild) {
     0
   );
 
-  const container = buildLeaderboardContainer({
-    sorted,
+const container = await buildLeaderboardContainer({    sorted,
     guildMembersCache: guild.members.cache,
     playerCount,
     page: 0
@@ -13946,7 +14001,7 @@ console.log('🔎 LEADERBOARD — Avant récupération des membres');
     await fetchLeaderboardPageMembers(guild, sorted, 0);
     console.log('✅ LEADERBOARD ÉTAPE 1 terminée');
 console.log('🔎 LEADERBOARD ÉTAPE 2 — Construction du container');
-    const container = buildLeaderboardContainer({
+    const container = await buildLeaderboardContainer({
       sorted,
       guildMembersCache: guild.members.cache,
       playerCount,
@@ -15656,6 +15711,176 @@ const formatPlayers = (players, teamEmoji, small = false) =>
 // ===== Interaction Handler =====
 client.on('interactionCreate', async (interaction) => {
   try {
+
+    const isPPAdminContext =
+      interaction.isMessageContextMenuCommand() &&
+      ['Gérer le classement', 'Configurer le cashprize']
+        .includes(interaction.commandName);
+
+    if (
+      isPPAdminContext ||
+      interaction.customId?.startsWith('manage_') ||
+      interaction.customId?.startsWith('pp_cashprize_')
+    ) {
+      if (
+        interaction.guildId !== process.env.GUILD_ID ||
+        !interaction.memberPermissions?.has(
+          PermissionFlagsBits.Administrator
+        )
+      ) {
+        return simpleReply(
+          interaction,
+          'Commande réservée aux administrateurs.'
+        );
+      }
+    }
+
+    if (isPPAdminContext) {
+      const data = await getConfigValue(
+        'leaderboardData',
+        {}
+      );
+
+      const month = getParisMonthKey();
+
+      if (
+        interaction.targetMessage.author.id !== client.user.id ||
+        interaction.targetMessage.id !== data.messageId ||
+        interaction.channelId !== data.channelId ||
+        data.monthKey !== month
+      ) {
+        return simpleReply(
+          interaction,
+          'Sélectionne le classement mensuel actuel.'
+        );
+      }
+
+      if (
+        interaction.commandName === 'Gérer le classement'
+      ) {
+        return interaction.reply({
+          components: [
+            new ContainerBuilder()
+              .addTextDisplayComponents(
+                new TextDisplayBuilder().setContent(
+                  `## ${BADGES.ORGANIZER} GESTION DU CLASSEMENT\n` +
+                  '-# Sélectionne le joueur à gérer.'
+                )
+              )
+              .addActionRowComponents(
+                new ActionRowBuilder().addComponents(
+                  new UserSelectMenuBuilder()
+                    .setCustomId('manage_select_player')
+                    .setPlaceholder('Sélectionner un joueur')
+                    .setMinValues(1)
+                    .setMaxValues(1)
+                )
+              )
+          ],
+          flags:
+            MessageFlags.Ephemeral |
+            MessageFlags.IsComponentsV2
+        });
+      }
+
+      const prizes = await getConfigValue(
+        `ppCashprize_${month}`,
+        {}
+      );
+
+      const modal = new ModalBuilder()
+        .setCustomId(`pp_cashprize_${month}`)
+        .setTitle('Cashprize du mois');
+
+for (const [id, label, value] of [
+  ['leaderboard', 'Classement PP', prizes.leaderboard],
+  ['leaderboard_emoji', 'Emoji du classement PP', prizes.leaderboardEmoji],
+  ['clips', 'Clips du mois', prizes.clips],
+  ['clips_emoji', 'Emoji des clips', prizes.clipsEmoji]
+]) {
+        const input = new TextInputBuilder()
+          .setCustomId(id)
+          .setLabel(label)
+          .setStyle(TextInputStyle.Short)
+          .setPlaceholder(
+  id.endsWith('_emoji')
+    ? 'ID de l’emoji — vide = emoji par défaut'
+    : 'Ex. : 20 € — vide = À définir'
+)
+          .setMaxLength(80)
+          .setRequired(false);
+
+        if (value) {
+          input.setValue(String(value));
+        }
+
+        modal.addComponents(
+          new ActionRowBuilder().addComponents(input)
+        );
+      }
+
+      return interaction.showModal(modal);
+    }
+
+    if (
+      interaction.isModalSubmit() &&
+      interaction.customId?.startsWith('pp_cashprize_')
+    ) {
+      const month = interaction.customId.slice(
+        'pp_cashprize_'.length
+      );
+
+      if (month !== getParisMonthKey()) {
+        return simpleReply(
+          interaction,
+          'Le mois a changé. Rouvre le formulaire.'
+        );
+      }
+
+      await interaction.deferReply({
+        flags: MessageFlags.Ephemeral
+      });
+
+const leaderboardEmoji = await resolvePPCashprizeEmoji(
+  interaction.guild,
+  interaction.fields.getTextInputValue('leaderboard_emoji')
+);
+
+const clipsEmoji = await resolvePPCashprizeEmoji(
+  interaction.guild,
+  interaction.fields.getTextInputValue('clips_emoji')
+);
+
+if (!leaderboardEmoji || !clipsEmoji) {
+  return simpleEditReply(
+    interaction,
+    'Emoji introuvable. Utilise un ID d’emoji du serveur ou de Boombot.'
+  );
+}
+
+if (month !== getParisMonthKey()) {
+  return simpleEditReply(
+    interaction,
+    'Le mois a changé. Rouvre le formulaire.'
+  );
+}
+
+await setConfigValue(`ppCashprize_${month}`, {
+  leaderboard: interaction.fields
+    .getTextInputValue('leaderboard').trim(),
+  leaderboardEmoji,
+  clips: interaction.fields
+    .getTextInputValue('clips').trim(),
+  clipsEmoji
+});
+
+      await updateleaderboardEmbed();
+
+      return simpleEditReply(
+        interaction,
+        'Cashprize du mois enregistré.'
+      );
+    }
 
         // VOCAL TEMPORAIRE — GESTION COMPLÈTE
     if (interaction.customId?.startsWith('bpm_vc:')) {
@@ -19307,7 +19532,7 @@ const sorted = sortLeaderboardPlayers(pointsData);
 
   await fetchLeaderboardPageMembers(guild, sorted, page);
 
-  const container = buildLeaderboardContainer({
+  const container = await buildLeaderboardContainer({
     sorted,
     guildMembersCache: guild.members.cache,
     playerCount,
@@ -21456,25 +21681,23 @@ await setConfigValue(`ppTest_${game.id}`, false);
 
 
     if (
-      interaction.isChatInputCommand() &&
-      interaction.commandName === 'manage'
+      interaction.isUserSelectMenu() &&
+      interaction.customId === 'manage_select_player'
     ) {
-      if (
-        !interaction.memberPermissions?.has(
-          PermissionFlagsBits.Administrator
-        )
-      ) {
-        return simpleReply(
+      await interaction.deferUpdate();
+
+      const targetMember = await interaction.guild.members
+        .fetch(interaction.values[0])
+        .catch(() => null);
+
+      if (!targetMember || targetMember.user.bot) {
+        return simpleEditReply(
           interaction,
-          '❌ Commande réservée aux administrateurs.'
+          'Sélectionne un joueur du serveur.'
         );
       }
 
-      const targetUser =
-        interaction.options.getUser('joueur');
-
-      const targetMember =
-        interaction.options.getMember('joueur');
+      const targetUser = targetMember.user;
 
       const userStats = await getPlayerPoints(
         targetUser.id
@@ -21530,12 +21753,9 @@ await setConfigValue(`ppTest_${game.id}`, false);
           )
         );
 
-      return interaction.reply({
+      return interaction.editReply({
         components: [manageContainer],
-        allowedMentions: { parse: [] },
-        flags:
-          MessageFlags.Ephemeral |
-          MessageFlags.IsComponentsV2
+        allowedMentions: { parse: [] }
       });
     }
 
