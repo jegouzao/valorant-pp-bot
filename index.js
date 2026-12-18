@@ -4414,8 +4414,12 @@ async function excludeLetterboxdWatchedFilms(
     return films;
   }
 
-  const watchedFilms =
-    await getLetterboxdWatchedFilms(username);
+  const snapshot = await getLetterboxdWatchedFilms(
+    username,
+    { allowStale: true }
+  );
+
+  const watchedFilms = snapshot.films;
 
   const watchedSlugs = new Set(
     watchedFilms.map(film => film.slug)
@@ -4429,7 +4433,8 @@ async function excludeLetterboxdWatchedFilms(
     `[LETTERBOXD] ${username} — ` +
     `${watchedSlugs.size} films visionnés — ` +
     `${films.length - filteredFilms.length} films exclus — ` +
-    `${filteredFilms.length} films disponibles`
+    `${filteredFilms.length} films disponibles — ` +
+    `Source : ${snapshot.stale ? 'MongoDB / RSS' : 'Letterboxd'}`
   );
 
   return filteredFilms;
