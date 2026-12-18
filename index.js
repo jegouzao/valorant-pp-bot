@@ -65,7 +65,9 @@ const {
   Routes,
   PermissionFlagsBits,
   PermissionsBitField,
-  StringSelectMenuBuilder,
+    StringSelectMenuBuilder,
+  UserSelectMenuBuilder,
+  escapeMarkdown,
   ContainerBuilder,
   TextDisplayBuilder,
   MediaGalleryBuilder,
@@ -914,6 +916,730 @@ function queueMemberJoin(member, handler) {
 }
 
 const autoCreateLocks = new Map();
+
+const bpmVoiceIds = new Set();
+const bpmVoiceQueues = new Map();
+
+function bpmVoiceKey(channel) {
+  return `temporaryVoiceControl_${channel.guild.id}_${channel.id}`;
+}
+
+function bpmVoiceTask(id, fn) {
+  const previous = bpmVoiceQueues.get(id) || Promise.resolve();
+  const next = previous.catch(() => {}).then(fn);
+
+  bpmVoiceQueues.set(id, next);
+
+  return next.finally(() => {
+    if (bpmVoiceQueues.get(id) === next) {
+      bpmVoiceQueues.delete(id);
+    }
+  });
+}
+
+function bpmVoiceOverwrites(guild, data) {
+  const P = PermissionFlagsBits;
+
+  const access = [
+    P.ViewChannel,
+    P.Connect,
+    P.Speak,
+    P.SendMessages,
+    P.ReadMessageHistory
+  ];
+
+  const manage = [
+    P.ManageChannels,
+    P.ManageRoles
+  ];
+
+  return [
+    {
+      id: guild.id,
+      type: 0,
+      deny: [P.ViewChannel, P.Connect]
+    },
+    {
+      id: ROLE_VERIFIE,
+      type: 0,
+      allow: [
+        ...(!data.hidden ? [P.ViewChannel] : []),
+        ...(!data.locked && !data.hidden ? [P.Connect] : []),
+        P.Speak,
+        P.SendMessages,
+        P.ReadMessageHistory
+      ],
+      deny: [
+        ...manage,
+        ...(data.hidden ? [P.ViewChannel] : []),
+        ...(data.locked || data.hidden ? [P.Connect] : [])
+      ]
+    },
+    {
+      id: data.ownerId,
+      type: 1,
+      allow: access,
+      deny: manage
+    },
+    {
+      id: client.user.id,
+      type: 1,
+      allow: [
+        ...access,
+        ...manage,
+        P.MoveMembers
+      ]
+    },
+    ...data.invited
+      .filter(id =>
+        id !== data.ownerId &&
+        !data.blocked.includes(id)
+      )
+      .map(id => ({
+        id,
+        type: 1,
+        allow: access,
+        deny: manage
+      })),
+    ...data.blocked
+      .filter(id => id !== data.ownerId)
+      .map(id => ({
+        id,
+        type: 1,
+        deny: [P.Connect, ...manage]
+      }))
+  ];
+}
+
+function bpmVoiceButtonId(action, channel, data) {
+  return `bpm_vc:${action}:${channel.id}:${data.ownerId}`;
+}
+
+function buildBpmVoicePanel(channel, data) {
+  const button = (
+    action,
+    label,
+    style = ButtonStyle.Secondary
+  ) =>
+    new ButtonBuilder()
+      .setCustomId(
+        bpmVoiceButtonId(action, channel, data)
+      )
+      .setLabel(label)
+      .setStyle(style);
+
+  const name = escapeMarkdown(
+    channel.name.replace(/[\r\n]/g, ' ')
+  );
+
+  const size = channel.members.size;
+  const capacity = channel.userLimit || '∞';
+
+  return new ContainerBuilder()
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        '## Gestion du salon vocal\n' +
+        `-# Propriétaire : <@${data.ownerId}>\n` +
+        `**Nom :** ${name}\n` +
+        `**Capacité :** ${size} / ${capacity}\n` +
+        `**Accessibilité :** ${data.locked ? '🔴 Verrouillé' : '🟢 Ouvert'}\n` +
+        `**Visibilité :** ${data.hidden ? '🔴 Masqué' : '🟢 Visible'}\n` +
+        `-# ${data.invited.length} autorisé(s) · ${data.blocked.length} exclu(s)`
+      )
+    )
+    .addSeparatorComponents(
+      new SeparatorBuilder()
+        .setDivider(true)
+        .setSpacing(SeparatorSpacingSize.Small)
+    )
+    .addActionRowComponents(
+      new ActionRowBuilder().addComponents(
+        button('rename', 'Renommer'),
+        button('capacity', 'Capacité'),
+        button(
+          'lock',
+          data.locked ? 'Déverrouiller' : 'Verrouiller'
+        ),
+        button(
+          'hide',
+          data.hidden ? 'Afficher' : 'Masquer'
+        )
+      ),
+      new ActionRowBuilder().addComponents(
+        button('invite', 'Inviter'),
+        button('kick', 'Expulser'),
+        button('transfer', 'Transférer'),
+        button('delete', 'Supprimer', ButtonStyle.Danger)
+      )
+    );
+}
+
+async function publishBpmVoicePanel(channel, data) {
+  const payload = {
+    components: [buildBpmVoicePanel(channel, data)],
+    allowedMentions: { parse: [] }
+  };
+
+  let message = null;
+
+  if (data.messageId) {
+    try {
+      message = await channel.messages.fetch(
+        data.messageId
+      );
+    } catch (error) {
+      if (Number(error.code) !== 10008) {
+        throw error;
+      }
+    }
+  }
+
+  if (message) {
+    await message.edit(payload);
+  } else {
+    message = await channel.send({
+      ...payload,
+      flags: MessageFlags.IsComponentsV2
+    });
+
+    data.messageId = message.id;
+
+    await setConfigValue(
+      bpmVoiceKey(channel),
+      data
+    );
+  }
+}
+
+async function forgetBpmVoice(channel) {
+  await Config.updateOne(
+    {
+      key: `temporaryVoiceChannels_${channel.guild.id}`
+    },
+    {
+      $pull: { value: channel.id }
+    }
+  );
+
+  await Config.deleteOne({
+    key: bpmVoiceKey(channel)
+  });
+
+  bpmVoiceIds.delete(channel.id);
+}
+
+async function changeBpmVoicePermissions(
+  channel,
+  current,
+  next
+) {
+  await channel.permissionOverwrites.set(
+    bpmVoiceOverwrites(channel.guild, next)
+  );
+
+  try {
+    await setConfigValue(
+      bpmVoiceKey(channel),
+      next
+    );
+  } catch (error) {
+    await channel.permissionOverwrites.set(
+      bpmVoiceOverwrites(channel.guild, current)
+    ).catch(console.error);
+
+    throw error;
+  }
+}
+
+async function syncBpmVoice(channel) {
+  if (
+    !channel ||
+    channel.type !== ChannelType.GuildVoice ||
+    !bpmVoiceIds.has(channel.id)
+  ) return;
+
+  return bpmVoiceTask(channel.id, async () => {
+    const current = channel.guild.channels.cache.get(
+      channel.id
+    );
+
+    if (!current) return;
+
+    let data = await getConfigValue(
+      bpmVoiceKey(current),
+      null
+    );
+
+    if (!data) return;
+
+    // Suppression automatique du vocal vide.
+    if (!current.members.size) {
+      await current.delete();
+      await forgetBpmVoice(current);
+      return;
+    }
+
+    // Transfert automatique si le propriétaire part.
+    if (!current.members.has(data.ownerId)) {
+      const successor = current.members.find(member =>
+        !member.user.bot &&
+        member.roles.cache.has(ROLE_VERIFIE) &&
+        !data.blocked.includes(member.id)
+      );
+
+      if (successor) {
+        const next = {
+          ...data,
+          ownerId: successor.id,
+          invited: data.invited.filter(
+            id => id !== successor.id
+          )
+        };
+
+        await changeBpmVoicePermissions(
+          current,
+          data,
+          next
+        );
+
+        data = next;
+      }
+    }
+
+    await publishBpmVoicePanel(current, data);
+  });
+}
+
+async function restoreBpmVoicePanels(guild) {
+  const channels = await guild.channels.fetch();
+
+  const ids = await getConfigValue(
+    `temporaryVoiceChannels_${guild.id}`,
+    []
+  );
+
+  if (!Array.isArray(ids)) return;
+
+  for (const id of ids) {
+    try {
+      const channel = channels.get(id);
+
+      if (!channel) {
+        await Config.updateOne(
+          { key: `temporaryVoiceChannels_${guild.id}` },
+          { $pull: { value: id } }
+        );
+
+        await Config.deleteOne({
+          key: `temporaryVoiceControl_${guild.id}_${id}`
+        });
+
+        bpmVoiceIds.delete(id);
+
+      } else if (
+        channel.type === ChannelType.GuildVoice
+      ) {
+        const data = await getConfigValue(
+          bpmVoiceKey(channel),
+          null
+        );
+
+        if (!data) continue;
+
+        bpmVoiceIds.add(id);
+
+        await syncBpmVoice(channel);
+      }
+    } catch (error) {
+      console.error(
+        '[VOCAUX] Restauration :',
+        id,
+        error
+      );
+    }
+  }
+}
+
+async function handleBpmVoiceInteraction(interaction) {
+  const [, action, channelId, ownerId] =
+    interaction.customId.split(':');
+
+  const channel = interaction.channel;
+
+  const fail = content => interaction.reply({
+    content,
+    flags: MessageFlags.Ephemeral
+  });
+
+  if (
+    !interaction.inCachedGuild() ||
+    !bpmVoiceIds.has(channelId) ||
+    channel?.type !== ChannelType.GuildVoice ||
+    channel.id !== channelId ||
+    interaction.user.id !== ownerId ||
+    !interaction.member.roles.cache.has(ROLE_VERIFIE) ||
+    interaction.member.voice.channelId !== channelId
+  ) {
+    return fail(
+      'Seul le propriétaire présent dans ce vocal peut le gérer.'
+    );
+  }
+
+  // Ouverture des modals et menus.
+
+  if (interaction.isButton()) {
+
+    if (
+      action === 'rename' ||
+      action === 'capacity'
+    ) {
+      const rename = action === 'rename';
+
+      const input = new TextInputBuilder()
+        .setCustomId('value')
+        .setLabel(
+          rename
+            ? 'Nom du salon'
+            : 'Capacité (0 = illimité)'
+        )
+        .setStyle(TextInputStyle.Short)
+        .setValue(
+          rename
+            ? channel.name
+            : String(channel.userLimit)
+        )
+        .setMaxLength(rename ? 100 : 2)
+        .setRequired(true);
+
+      return interaction.showModal(
+        new ModalBuilder()
+          .setCustomId(interaction.customId)
+          .setTitle(
+            rename
+              ? 'Renommer le vocal'
+              : 'Modifier la capacité'
+          )
+          .addComponents(
+            new ActionRowBuilder().addComponents(input)
+          )
+      );
+    }
+
+    if (
+      ['invite', 'kick', 'transfer'].includes(action)
+    ) {
+      const menu = new UserSelectMenuBuilder()
+        .setCustomId(interaction.customId)
+        .setPlaceholder('Sélectionne un membre')
+        .setMaxValues(1);
+
+      return interaction.reply({
+        content: action === 'invite'
+          ? 'Qui souhaites-tu autoriser à rejoindre le vocal ?'
+          : action === 'kick'
+            ? 'Qui souhaites-tu expulser du vocal ?'
+            : 'À qui souhaites-tu transférer le vocal ?',
+
+        components: [
+          new ActionRowBuilder().addComponents(menu)
+        ],
+
+        flags: MessageFlags.Ephemeral
+      });
+    }
+
+    if (action === 'delete') {
+      return interaction.reply({
+        content: 'Confirmer la suppression de ton vocal ?',
+
+        components: [
+          new ActionRowBuilder().addComponents(
+            new ButtonBuilder()
+              .setCustomId(
+                `bpm_vc:confirm:${channelId}:${ownerId}`
+              )
+              .setLabel('Confirmer la suppression')
+              .setStyle(ButtonStyle.Danger)
+          )
+        ],
+
+        flags: MessageFlags.Ephemeral
+      });
+    }
+  }
+
+  await interaction.deferReply({
+    flags: MessageFlags.Ephemeral
+  });
+
+  return bpmVoiceTask(channelId, async () => {
+    const data = await getConfigValue(
+      bpmVoiceKey(channel),
+      null
+    );
+
+    if (
+      !data ||
+      data.ownerId !== interaction.user.id ||
+      !channel.guild.channels.cache.has(channelId) ||
+      interaction.member.voice.channelId !== channelId ||
+      !interaction.member.roles.cache.has(ROLE_VERIFIE)
+    ) {
+      return interaction.editReply(
+        'Tu ne peux plus gérer ce vocal.'
+      );
+    }
+
+    let current = channel.guild.channels.cache.get(
+      channelId
+    );
+
+    let next = { ...data };
+    let answer;
+
+    try {
+
+      // RENOMMER
+
+      if (
+        action === 'rename' &&
+        interaction.isModalSubmit()
+      ) {
+        const name = interaction.fields
+          .getTextInputValue('value')
+          .trim();
+
+        if (!name) {
+          return interaction.editReply(
+            'Le nom ne peut pas être vide.'
+          );
+        }
+
+        if (name !== current.name) {
+          current = await current.setName(name);
+        }
+
+        answer = 'Nom modifié.';
+
+      // CAPACITÉ
+
+      } else if (
+        action === 'capacity' &&
+        interaction.isModalSubmit()
+      ) {
+        const value = interaction.fields
+          .getTextInputValue('value')
+          .trim();
+
+        if (!/^\d{1,2}$/.test(value)) {
+          return interaction.editReply(
+            'Saisis un nombre entre 0 et 99.'
+          );
+        }
+
+        const limit = Number(value);
+
+        if (limit !== current.userLimit) {
+          current = await current.setUserLimit(limit);
+        }
+
+        answer = 'Capacité modifiée.';
+
+      // VERROUILLER / MASQUER
+
+      } else if (
+        interaction.isButton() &&
+        ['lock', 'hide'].includes(action)
+      ) {
+        const key =
+          action === 'lock' ? 'locked' : 'hidden';
+
+        next[key] = !data[key];
+
+        await changeBpmVoicePermissions(
+          current,
+          data,
+          next
+        );
+
+        answer = action === 'lock'
+          ? (
+              next.locked
+                ? 'Vocal verrouillé.'
+                : 'Vocal déverrouillé.'
+            )
+          : (
+              next.hidden
+                ? 'Vocal masqué.'
+                : 'Vocal visible.'
+            );
+
+      // INVITER / EXPULSER / TRANSFÉRER
+
+      } else if (
+        interaction.isUserSelectMenu() &&
+        ['invite', 'kick', 'transfer'].includes(action)
+      ) {
+        const target = await current.guild.members.fetch(
+          interaction.values[0]
+        ).catch(() => null);
+
+        if (
+          !target ||
+          target.user.bot ||
+          target.id === data.ownerId ||
+          !target.roles.cache.has(ROLE_VERIFIE)
+        ) {
+          return interaction.editReply(
+            'Sélectionne un autre membre vérifié.'
+          );
+        }
+
+        if (action === 'invite') {
+          next.invited = [
+            ...new Set([
+              ...data.invited,
+              target.id
+            ])
+          ];
+
+          next.blocked = data.blocked.filter(
+            id => id !== target.id
+          );
+
+          answer = 'Membre autorisé à rejoindre le vocal.';
+
+        } else {
+          if (target.voice.channelId !== channelId) {
+            return interaction.editReply(
+              'Ce membre doit être présent dans le vocal.'
+            );
+          }
+
+          if (action === 'kick') {
+
+            if (
+              target.permissions.has(
+                PermissionFlagsBits.Administrator
+              )
+            ) {
+              return interaction.editReply(
+                'Tu ne peux pas expulser un administrateur.'
+              );
+            }
+
+            next.invited = data.invited.filter(
+              id => id !== target.id
+            );
+
+            next.blocked = [
+              ...new Set([
+                ...data.blocked,
+                target.id
+              ])
+            ];
+
+            answer = 'Membre exclu du vocal.';
+
+          } else {
+            next.ownerId = target.id;
+
+            next.invited = [
+              ...new Set([
+                ...data.invited,
+                data.ownerId
+              ])
+            ].filter(
+              id => id !== target.id
+            );
+
+            next.blocked = data.blocked.filter(
+              id => id !== target.id
+            );
+
+            answer = 'Propriété transférée.';
+          }
+        }
+
+        await changeBpmVoicePermissions(
+          current,
+          data,
+          next
+        );
+
+        if (
+          action === 'kick' &&
+          target.voice.channelId === channelId
+        ) {
+          try {
+            await target.voice.disconnect();
+          } catch (error) {
+            console.error(
+              '[VOCAUX] Déconnexion :',
+              error
+            );
+
+            answer =
+              'Accès interdit, mais la déconnexion a échoué.';
+          }
+        }
+
+      // SUPPRIMER
+
+      } else if (
+        action === 'confirm' &&
+        interaction.isButton()
+      ) {
+        await current.delete();
+        await forgetBpmVoice(current);
+
+        return interaction.editReply(
+          'Vocal supprimé.'
+        ).catch(() => {});
+
+      } else {
+        return interaction.editReply(
+          'Action inconnue.'
+        );
+      }
+
+      // Actualisation du container existant.
+
+      try {
+        await publishBpmVoicePanel(current, next);
+      } catch (error) {
+        console.error(
+          '[VOCAUX] Actualisation du panneau :',
+          error
+        );
+
+        answer +=
+          ' Le panneau n’a pas pu être actualisé.';
+      }
+
+      return interaction.editReply(answer);
+
+    } catch (error) {
+      console.error(
+        '[VOCAUX] Gestion du vocal :',
+        error
+      );
+
+      return interaction.editReply(
+        'Impossible de terminer cette action.'
+      ).catch(() => {});
+    }
+  }).catch(error => {
+    console.error(
+      '[VOCAUX] Interaction :',
+      error
+    );
+
+    return interaction.editReply(
+      'Impossible de gérer ce vocal pour le moment.'
+    ).catch(() => {});
+  });
+}
 
 async function sortValorantVoiceChannels(guild) {
   await guild.channels.fetch();
@@ -12773,6 +13499,15 @@ client.once(Events.ClientReady, async () => {
 await initMongo();
 
 try {
+  await restoreBpmVoicePanels(guild);
+} catch (error) {
+  console.error(
+    '[VOCAUX] Restauration :',
+    error
+  );
+}
+
+try {
   await migrateExistingPPPlayers(guild);
 } catch (err) {
   console.error('❌ Migration des joueurs PP :', err);
@@ -15334,6 +16069,99 @@ function buildPPCreateModal() {
 // ===== Interaction Handler =====
 client.on('interactionCreate', async (interaction) => {
   try {
+
+        // VOCAL TEMPORAIRE — GESTION COMPLÈTE
+    if (interaction.customId?.startsWith('bpm_vc:')) {
+      return await handleBpmVoiceInteraction(interaction);
+    }
+
+    // VOCAL TEMPORAIRE — RENOMMAGE
+    if (
+      interaction.customId?.startsWith('bpm_vocal_rename:') &&
+      (interaction.isButton() || interaction.isModalSubmit())
+    ) {
+      const [, channelId, ownerId] = interaction.customId.split(':');
+      const channel = interaction.channel;
+
+      if (
+        !interaction.inCachedGuild() ||
+        interaction.user.id !== ownerId ||
+        !interaction.member.roles.cache.has(ROLE_VERIFIE) ||
+        channel?.id !== channelId ||
+        channel.type !== ChannelType.GuildVoice ||
+        interaction.member.voice.channelId !== channelId
+      ) {
+        return interaction.reply({
+          content: 'Seul le créateur présent dans ce vocal peut le renommer.',
+          flags: MessageFlags.Ephemeral
+        });
+      }
+
+      if (interaction.isButton()) {
+        const modal = new ModalBuilder()
+          .setCustomId(interaction.customId)
+          .setTitle('Renommer mon vocal')
+          .addComponents(
+            new ActionRowBuilder().addComponents(
+              new TextInputBuilder()
+                .setCustomId('vocal_name')
+                .setLabel('Nom du salon vocal')
+                .setStyle(TextInputStyle.Short)
+                .setValue(channel.name)
+                .setMaxLength(100)
+                .setRequired(true)
+            )
+          );
+
+        return interaction.showModal(modal);
+      }
+
+      await interaction.deferReply({
+        flags: MessageFlags.Ephemeral
+      });
+
+      try {
+        const ids = await getConfigValue(
+          `temporaryVoiceChannels_${interaction.guildId}`,
+          []
+        );
+
+        if (
+          !Array.isArray(ids) ||
+          !ids.includes(channelId) ||
+          interaction.member.voice.channelId !== channelId
+        ) {
+          return interaction.editReply(
+            'Ce vocal temporaire n’est plus disponible.'
+          );
+        }
+
+        const name = interaction.fields
+          .getTextInputValue('vocal_name')
+          .trim();
+
+        if (!name) {
+          return interaction.editReply(
+            'Le nom ne peut pas être vide.'
+          );
+        }
+
+        if (name !== channel.name) {
+          await channel.setName(name);
+        }
+
+        return interaction.editReply(
+          'Ton salon vocal a été renommé.'
+        );
+
+      } catch (error) {
+        console.error('Erreur renommage vocal :', error);
+
+        return interaction.editReply(
+          'Impossible de renommer le vocal pour le moment.'
+        );
+      }
+    }
 
     // ==========================================
 // MODIFICATION CONTEXTUELLE DES FICHES
@@ -21966,164 +22794,193 @@ const forbidden =
     }
   }
 
-  const temporaryVoiceKey = `temporaryVoiceChannels_${guild.id}`;
-
-  if (
-    newState.channelId === AUTO_CREATE_VC_ID &&
-    oldState.channelId !== newState.channelId
-  ) {
+  if (oldState.channelId !== newState.channelId) {
     const member = newState.member;
-    if (!member) return;
+
+    const temporaryVoiceKey =
+      `temporaryVoiceChannels_${guild.id}`;
 
     if (
-      member.user.bot ||
-      !member.roles.cache.has(ROLE_VERIFIE)
+      newState.channelId === AUTO_CREATE_VC_ID &&
+      member
     ) {
-      await member.voice.disconnect().catch(() => {});
-      return;
-    }
+      if (
+        member.user.bot ||
+        !member.roles.cache.has(ROLE_VERIFIE)
+      ) {
+        await member.voice.disconnect()
+          .catch(console.error);
 
-    if (autoCreateLocks.has(member.id)) return;
-    autoCreateLocks.set(member.id, true);
+      } else if (!autoCreateLocks.has(member.id)) {
 
-    let channel;
+        autoCreateLocks.set(member.id, true);
 
-    try {
-      if (member.voice.channelId !== AUTO_CREATE_VC_ID) return;
+        let channel;
 
-      channel = await guild.channels.create({
-        name: member.displayName,
-        type: ChannelType.GuildVoice,
-        parent: null,
-        permissionOverwrites: [
-          {
-            id: guild.id,
-            deny: [
-              PermissionFlagsBits.ViewChannel,
-              PermissionFlagsBits.Connect
-            ]
-          },
-          {
-            id: ROLE_VERIFIE,
-            allow: [
-              PermissionFlagsBits.ViewChannel,
-              PermissionFlagsBits.Connect,
-              PermissionFlagsBits.Speak
-            ],
-            deny: [
-              PermissionFlagsBits.ManageChannels
-            ]
-          },
-          {
-            id: member.id,
-            allow: [
-              PermissionFlagsBits.ViewChannel,
-              PermissionFlagsBits.Connect,
-              PermissionFlagsBits.Speak,
-              PermissionFlagsBits.ManageChannels
-            ]
-          },
-          {
-            id: client.user.id,
-            allow: [
-              PermissionFlagsBits.ViewChannel,
-              PermissionFlagsBits.Connect,
-              PermissionFlagsBits.ManageChannels,
-              PermissionFlagsBits.MoveMembers
-            ]
+        try {
+          if (
+            member.voice.channelId === AUTO_CREATE_VC_ID
+          ) {
+
+            const data = {
+              ownerId: member.id,
+              locked: false,
+              hidden: false,
+              invited: [],
+              blocked: [],
+              messageId: null
+            };
+
+            channel = await guild.channels.create({
+              name: member.displayName,
+              type: ChannelType.GuildVoice,
+              parent: null,
+              permissionOverwrites:
+                bpmVoiceOverwrites(guild, data)
+            });
+
+            await Config.updateOne(
+              { key: temporaryVoiceKey },
+              { $addToSet: { value: channel.id } },
+              { upsert: true }
+            );
+
+            await setConfigValue(
+              bpmVoiceKey(channel),
+              data
+            );
+
+            bpmVoiceIds.add(channel.id);
+
+            const createVC = guild.channels.cache.get(
+              AUTO_CREATE_VC_ID
+            );
+
+            if (createVC) {
+              await channel.setPosition(
+                createVC.rawPosition + 1
+              );
+            }
+
+            if (
+              member.voice.channelId === AUTO_CREATE_VC_ID
+            ) {
+              await member.voice.setChannel(channel);
+
+              // Le changement d'état vocal publiera le panneau.
+
+            } else {
+              await channel.delete();
+              await forgetBpmVoice(channel);
+            }
           }
-        ]
-      });
+        } catch (error) {
+          console.error('[VOCAUX] Création :', error);
 
-      await Config.updateOne(
-        { key: temporaryVoiceKey },
-        { $addToSet: { value: channel.id } },
-        { upsert: true }
-      );
-
-      const createVC = guild.channels.cache.get(
-        AUTO_CREATE_VC_ID
-      );
-
-      if (createVC) {
-        await channel.setPosition(
-          createVC.rawPosition + 1
-        );
-      }
-
-      if (member.voice.channelId === AUTO_CREATE_VC_ID) {
-        await member.voice.setChannel(channel);
-      } else {
-        await channel.delete();
-
-        await Config.updateOne(
-          { key: temporaryVoiceKey },
-          { $pull: { value: channel.id } }
-        );
-      }
-
-    } catch (error) {
-      console.error(
-        'Erreur création salon vocal temporaire :',
-        error
-      );
-
-      if (channel && channel.members.size === 0) {
-        await channel.delete().catch(() => {});
-
-        if (!guild.channels.cache.has(channel.id)) {
-          await Config.updateOne(
-            { key: temporaryVoiceKey },
-            { $pull: { value: channel.id } }
-          ).catch(console.error);
+          if (channel && !channel.members.size) {
+            try {
+              await channel.delete();
+              await forgetBpmVoice(channel);
+            } catch (cleanupError) {
+              console.error(
+                '[VOCAUX] Nettoyage :',
+                cleanupError
+              );
+            }
+          }
+        } finally {
+          autoCreateLocks.delete(member.id);
         }
       }
-
-    } finally {
-      setTimeout(
-        () => autoCreateLocks.delete(member.id),
-        2000
-      );
     }
-  }
 
-  const leftChannel = oldState.channel;
+    // Maintien de l'accès réservé aux membres vérifiés.
 
-  if (
-    oldState.channelId !== newState.channelId &&
-    leftChannel &&
-    leftChannel.type === ChannelType.GuildVoice &&
-    leftChannel.members.size === 0 &&
-    !EXEMPT_VC_IDS.includes(leftChannel.id)
-  ) {
-    try {
-      const temporaryChannels = await getConfigValue(
-        temporaryVoiceKey,
-        []
-      );
+    if (
+      member &&
+      newState.channelId &&
+      bpmVoiceIds.has(newState.channelId) &&
+      !member.user.bot &&
+      !member.roles.cache.has(ROLE_VERIFIE) &&
+      !member.permissions.has(
+        PermissionFlagsBits.Administrator
+      ) &&
+      member.voice.channelId === newState.channelId
+    ) {
+      await member.voice.disconnect()
+        .catch(console.error);
+    }
 
-      if (
-        Array.isArray(temporaryChannels) &&
-        temporaryChannels.includes(leftChannel.id) &&
-        leftChannel.members.size === 0
-      ) {
-        await leftChannel.delete();
+    const leftChannel = oldState.channel;
 
-        await Config.updateOne(
-          { key: temporaryVoiceKey },
-          { $pull: { value: leftChannel.id } }
+    if (
+      leftChannel &&
+      bpmVoiceIds.has(leftChannel.id)
+    ) {
+      await syncBpmVoice(leftChannel)
+        .catch(console.error);
+
+    } else if (
+      leftChannel &&
+      leftChannel.type === ChannelType.GuildVoice &&
+      leftChannel.members.size === 0 &&
+      !EXEMPT_VC_IDS.includes(leftChannel.id)
+    ) {
+      // Compatibilité avec les anciens vocaux temporaires.
+
+      try {
+        const ids = await getConfigValue(
+          temporaryVoiceKey,
+          []
         );
 
-        console.log(
-          `Salon vocal supprimé : ${leftChannel.name}`
+        if (
+          Array.isArray(ids) &&
+          ids.includes(leftChannel.id) &&
+          leftChannel.members.size === 0
+        ) {
+          await leftChannel.delete();
+          await forgetBpmVoice(leftChannel);
+        }
+
+      } catch (error) {
+        console.error(
+          '[VOCAUX] Nettoyage ancien salon :',
+          error
         );
       }
-    } catch (error) {
-      console.error(
-        'Erreur suppression salon vocal temporaire :',
-        error
-      );
     }
+
+    const joinedChannel = newState.channel;
+
+    if (
+      joinedChannel &&
+      bpmVoiceIds.has(joinedChannel.id)
+    ) {
+      await syncBpmVoice(joinedChannel)
+        .catch(console.error);
+    }
+  }
+});
+
+client.on(Events.ChannelDelete, channel => {
+  if (bpmVoiceIds.has(channel.id)) {
+    bpmVoiceTask(
+      channel.id,
+      () => forgetBpmVoice(channel)
+    ).catch(console.error);
+  }
+});
+
+client.on(Events.ChannelUpdate, (before, after) => {
+  if (
+    bpmVoiceIds.has(after.id) &&
+    (
+      before.name !== after.name ||
+      before.userLimit !== after.userLimit
+    )
+  ) {
+    syncBpmVoice(after).catch(console.error);
   }
 });
 
