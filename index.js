@@ -5048,6 +5048,57 @@ function pickRandomLetterboxdFilm(films) {
   ];
 }
 
+const LETTERBOXD_RECENT_DRAW_LIMIT = 20;
+
+function letterboxdRecentDrawKey(guildId, userId) {
+  return `letterboxdRecentDraws_${guildId}_${userId}`;
+}
+
+async function pickRecentLetterboxdFilm(films, guildId, userId) {
+  const saved = await getConfigValue(
+    letterboxdRecentDrawKey(guildId, userId),
+    []
+  );
+
+  const recent = Array.isArray(saved) ? saved : [];
+  const recentSlugs = new Set(recent);
+
+  const fresh = films.filter(
+    film => !recentSlugs.has(film.slug)
+  );
+
+  if (fresh.length) {
+    return pickRandomLetterboxdFilm(fresh);
+  }
+
+  const oldest = [...films].sort((a, b) =>
+    recent.lastIndexOf(a.slug) - recent.lastIndexOf(b.slug)
+  );
+
+  return pickRandomLetterboxdFilm(oldest.slice(0, 1));
+}
+
+async function rememberLetterboxdDraw(guildId, userId, slug) {
+  if (!slug) return;
+
+  try {
+    await Config.updateOne(
+      { key: letterboxdRecentDrawKey(guildId, userId) },
+      {
+        $push: {
+          value: {
+            $each: [slug],
+            $slice: -LETTERBOXD_RECENT_DRAW_LIMIT
+          }
+        }
+      },
+      { upsert: true }
+    );
+  } catch (error) {
+    console.error('[LETTERBOXD] Historique des tirages :', error);
+  }
+}
+
 const letterboxdTrackingQueues = new Map();
 
 async function syncLetterboxdWatchlistTracking(
@@ -6510,7 +6561,9 @@ customName: { type: String, default: '' },
   managementMessageId: { type: String, default: null },
 initialScanDone: { type: Boolean, default: false },
 lastCheckedAt: { type: Date, default: null },
-lastScanError: { type: String, default: '' }
+lastScanError: { type: String, default: '' },
+scanFailureCount: { type: Number, default: 0 },
+nextScanAt: { type: Date, default: null }
 }, { timestamps: true });
 
 watchSearchSchema.index({ guildId: 1, userId: 1 });
@@ -8888,6 +8941,11 @@ async function watchScanSearch(search) {
   if (WATCH_ACTIVE_SCANS.has(key)) return;
   if (search.paused || !search.searchUrl) return;
 
+  if (search.nextScanAt &&
+      new Date(search.nextScanAt).getTime() > Date.now()) {
+    return;
+  }
+
   const connector = WATCH_CONNECTORS[search.platform];
 
   if (typeof connector !== 'function') return;
@@ -9152,26 +9210,47 @@ for (const listing of selected) {
       initialScanDone: true,
       seenListingIds: [],
       lastCheckedAt: search.lastCheckedAt,
-      lastScanError: ''
+      lastScanError: '',
+      scanFailureCount: 0,
+      nextScanAt: null
     }
   }
 );
 
   } catch (error) {
-    console.error(
-      `[SURVEILLANCE] ${search.platform} / ${search._id}:`,
-      error
+    const failures = (Number(search.scanFailureCount) || 0) + 1;
+
+    const delays = [1, 5, 15, 30, 60];
+
+    const delayMinutes = delays[
+      Math.min(failures - 1, delays.length - 1)
+    ];
+
+    const now = new Date();
+
+    const nextScanAt = new Date(
+      now.getTime() + delayMinutes * 60_000
+    );
+
+    console.warn(
+      `[SURVEILLANCE] ${search.platform} / ${search._id} — ` +
+      `Échec ${failures} — prochaine tentative dans ${delayMinutes} min :`,
+      error.message || String(error)
     );
 
     await WatchSearch.updateOne(
       { _id: search._id },
       {
         $set: {
-          lastCheckedAt: new Date(),
-          lastScanError: String(error.message).slice(0, 500)
+          lastCheckedAt: now,
+          lastScanError: String(error.message || error).slice(0, 500),
+          scanFailureCount: failures,
+          nextScanAt
         }
       }
-    ).catch(() => {});
+    ).catch(err => {
+      console.error('[SURVEILLANCE] Sauvegarde temporisation :', err);
+    });
   } finally {
     WATCH_ACTIVE_SCANS.delete(key);
   }
@@ -11955,23 +12034,48 @@ await message.edit({
 }
 
 
-function simpleReply(interaction, content, accentColor = EMBED_COLOR) {
+function buildFeedbackContainer(content) {
+  const icons = {
+    '✅': '<a:status_active:1577264308415504465>',
+    '❌': '<a:status_red:1579535958875836496>',
+    '⛔': '<a:status_red:1579535958875836496>',
+    '⚠️': '<a:status_pause:1577264319924801617>',
+    '⏳': '<a:status_pause:1577264319924801617>',
+    '🔄': '<a:status_blue:1579535972117520494>'
+  };
+
+  const text = String(content).replace(
+    /^(✅|❌|⛔|⚠️|⏳|🔄)\s*/,
+    (_, icon) => icons[icon] + ' '
+  );
+
+  return new ContainerBuilder()
+    .addTextDisplayComponents(
+      new TextDisplayBuilder().setContent(
+        text.split('\n').map(line =>
+          line && !line.startsWith('-# ')
+            ? '-# ' + line
+            : line
+        ).join('\n')
+      )
+    );
+}
+
+function simpleReply(interaction, content) {
   return interaction.reply({
-    components: [
-      buildSimpleContainer(content, accentColor)
-    ],
+    components: [buildFeedbackContainer(content)],
+    allowedMentions: { parse: [] },
     flags:
       MessageFlags.Ephemeral |
       MessageFlags.IsComponentsV2
   });
 }
 
-function simpleEditReply(interaction, content, accentColor = EMBED_COLOR) {
+function simpleEditReply(interaction, content) {
   return interaction.editReply({
     content: null,
-    components: [
-      buildSimpleContainer(content, accentColor)
-    ],
+    components: [buildFeedbackContainer(content)],
+    allowedMentions: { parse: [] },
     flags: MessageFlags.IsComponentsV2
   });
 }
@@ -14187,7 +14291,10 @@ const hasLeaderboardIcon = existingAttachments.some(
 
 const editPayload = {
   components: [container],
-  allowedMentions: { parse: [] },
+  allowedMentions: {
+    parse: [],
+    users: sorted.slice(0, 10).map(([id]) => id)
+  },
   attachments: existingAttachments.map(file => ({
     id: file.id
   }))
@@ -17443,7 +17550,11 @@ if (!films.length) {
   });
 }
 
-const film = pickRandomLetterboxdFilm(films);
+const film = await pickRecentLetterboxdFilm(
+  films,
+  interaction.guildId,
+  interaction.user.id
+);
 
     const { container, files } = await buildLetterboxdTestResult(
       interaction.guild,
@@ -17470,6 +17581,12 @@ const session = {
 };
 
 letterboxdDrawSessions.set(message.id, session);
+
+await rememberLetterboxdDraw(
+  interaction.guildId,
+  interaction.user.id,
+  film.slug
+);
 
 setTimeout(() => {
   if (letterboxdDrawSessions.get(message.id) === session) {
@@ -18057,8 +18174,10 @@ if (
   try {
     await interaction.deferUpdate();
 
-    const film = pickRandomLetterboxdFilm(
-      remainingFilms
+    const film = await pickRecentLetterboxdFilm(
+      remainingFilms,
+      interaction.guildId,
+      interaction.user.id
     );
 
     const { container, files } =
@@ -18078,6 +18197,12 @@ if (
 
     session.film = film;
     session.drawnSlugs.add(film.slug);
+
+    await rememberLetterboxdDraw(
+      interaction.guildId,
+      interaction.user.id,
+      film.slug
+    );
 
   } catch (error) {
     console.error(
