@@ -163,7 +163,7 @@ function getRankEmojiFromMember(member) {
   const emojiKey = rankKey.replace(/([A-Za-z]+)(\d)$/, '$1 $2');
   return rankEmojis[emojiKey] || '';
 }
-const MIN_ACCOUNT_AGE_DAYS = 10;
+const MIN_ACCOUNT_AGE_DAYS = 3;
 function formatAccountAge(createdAt) {
   const diffMs = Date.now() - createdAt.getTime();
 
