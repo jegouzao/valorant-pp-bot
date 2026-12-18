@@ -1551,7 +1551,7 @@ async function getPPPriorityQueue(guild) {
 function getPPTransferKey(guild, userId) {
   return `${guild.id}:${userId}`;
 }
-let ppQueueReady = false;
+
 
 function recordPPWaitingEvent(guild, userId, joined) {
   const events = ppWaitingEvents.get(guild.id) || [];
@@ -6095,16 +6095,6 @@ const composers = getCrewNames([
   'Composer'
 ]);
 
-const soundDesigners = getCrewNames([
-  'Sound Designer',
-  'Supervising Sound Editor'
-]);
-
-const soundMixers = getCrewNames([
-  'Sound Re-Recording Mixer',
-  'Production Sound Mixer',
-  'Sound Mixer'
-]);
 
   const genres = (movie.genres || [])
     .map(genre => genre.name)
@@ -11901,16 +11891,6 @@ const hasPersonalOffer = Boolean(
 );
 
 
-const campaignEndDates = {
-  'trading212': '2026-11-03T23:59:59+01:00'
-};
-
-const campaignEnd = campaignEndDates[offer.slug];
-
-const campaignExpired =
-  campaignEnd &&
-  Date.now() > new Date(campaignEnd).getTime();
-
 
 
 
@@ -12080,9 +12060,7 @@ function simpleEditReply(interaction, content) {
   });
 }
 
-const BANNERS = {
-  onboarding: 'attachment://onboarding.png'
-};
+
 
 
 // Charger uniquement les joueurs visibles : les stats restent indépendantes du cache,
@@ -13025,8 +13003,6 @@ const winnerUser =
   ? await getPermanentAvatar(winnerUser)
   : null;
   
-      const winnerRank =
-        getRankEmojiFromMember(winnerMember);
 
         const seasonLabel =
   monthLabel.charAt(0).toUpperCase() +
@@ -16023,17 +15999,6 @@ function buildResultContainer({
   startedTimestamp
 }) {
   const attackWon = winningSide === 'attack';
-
-  const winners = attackWon ? attackers : defenders;
-  const losers = attackWon ? defenders : attackers;
-
-  const winnerEmoji = attackWon
-    ? PP_TEAM_EMOJIS.ATTACK
-    : PP_TEAM_EMOJIS.DEFENSE;
-
-  const loserEmoji = attackWon
-    ? PP_TEAM_EMOJIS.DEFENSE
-    : PP_TEAM_EMOJIS.ATTACK;
 
   const timestamp = Math.floor(Date.now() / 1000);
 
@@ -19676,7 +19641,6 @@ if (action === 'resume') {
   const MOD_ROLE_ID = ORGANIZER_ROLE_ID;
 const VERIFIED_ROLE_ID = ROLE_VERIFIE;
 
-    const isMod = interaction.member?.roles?.cache?.has(MOD_ROLE_ID);
     const isVerified = interaction.member?.roles?.cache?.has(VERIFIED_ROLE_ID);
 
     function findGame(interaction) {
@@ -21664,7 +21628,7 @@ if (!category || category.type !== ChannelType.GuildCategory) {
           await sortValorantVoiceChannels(interaction.guild)
   .catch(console.error);
 
-          const movePromises = [];
+       
 
                    // Déplacement progressif des joueurs et spectateurs
           const membersToMove = new Map();
@@ -21989,8 +21953,7 @@ if (
             const isTestGame = TEST_MODE ||
               (await getConfigValue(`ppTest_${game.id}`, false)) === true;
 
-            const attChannel = interaction.guild.channels.cache.get(game.attVC);
-            const defChannel = interaction.guild.channels.cache.get(game.defVC);
+
 
             if (
   interaction.customId !== 'cancel_game' &&
@@ -22297,7 +22260,7 @@ const resultContainer = buildResultContainer({
 });
 
 
-const finishedMessage = await interaction.channel.send({
+await interaction.channel.send({
   components: [resultContainer],
   files: [{
     attachment: `./assets/maps/${game.mapImage}`,
@@ -22426,10 +22389,7 @@ await setConfigValue(`ppTest_${game.id}`, false);
   return rankEmojis[emojiKey] || '';
 }
 
-    function memberHasSelectedRank(member) {
-      if (!member?.roles?.cache) return false;
-      return Object.values(RANK_ROLES).some(roleId => member.roles.cache.has(roleId));
-    }
+
 
 
     // ── Gestion du modal MANAGE ──
