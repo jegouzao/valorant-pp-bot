@@ -2054,6 +2054,8 @@ async function restoreSpectatorNickname(member) {
   }
 }
 
+const organizerApplicationGrants = new Map();
+
 const BADGES = {
   TOP1: EMOJIS.TOP1,
   OG: EMOJIS.OG,
@@ -20035,13 +20037,36 @@ if (
     );
   }
 
-  if (accepted) {
-    await member.roles.add(
-      ORGANIZER_ROLE_ID,
-      'Candidature Organisateur acceptée'
-    );
-  }
+  if (accepted && !member.roles.cache.has(ORGANIZER_ROLE_ID)) {
+    const key = `${interaction.guild.id}:${member.id}`;
+    const token = Symbol();
 
+    organizerApplicationGrants.set(key, token);
+
+    setTimeout(() => {
+      if (organizerApplicationGrants.get(key) === token) {
+        organizerApplicationGrants.delete(key);
+      }
+    }, 60_000).unref();
+
+    try {
+      await member.roles.add(
+        ORGANIZER_ROLE_ID,
+        'Candidature Organisateur acceptée'
+      );
+    } catch (error) {
+      if (organizerApplicationGrants.get(key) === token) {
+        organizerApplicationGrants.delete(key);
+      }
+
+      console.error('Erreur attribution du rôle Organisateur :', error);
+
+      return simpleReply(
+        interaction,
+        '❌ Impossible d’attribuer le rôle Organisateur.'
+      );
+    }
+  }
   const resultContainer = new ContainerBuilder()
     .setAccentColor(0x242429)
     .addSectionComponents(
@@ -23387,7 +23412,18 @@ if (!hadOGRole && hasOGRole) {
 const hasOrganizerRole =
   newMember.roles.cache.has(ORGANIZER_ROLE_ID);
 
-if (!hadOrganizerRole && hasOrganizerRole) {
+const organizerGrantFromApplication =
+  !hadOrganizerRole &&
+  hasOrganizerRole &&
+  organizerApplicationGrants.delete(
+    `${newMember.guild.id}:${newMember.id}`
+  );
+
+if (
+  !hadOrganizerRole &&
+  hasOrganizerRole &&
+  !organizerGrantFromApplication
+) {
 
   const avatar = await getPermanentAvatar(
     newMember.user
