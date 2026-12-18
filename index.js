@@ -12039,6 +12039,28 @@ async function buildLeaderboardContainer({
     {}
   );
 
+  const cashprizeItems = [
+  {
+    emoji: cashprizes.leaderboardEmoji || PP_CASHPRIZE_EMOJI,
+    prize: cashprizes.leaderboard
+  },
+  {
+    emoji: cashprizes.secondEmoji,
+    prize: cashprizes.secondPrize
+  },
+  {
+    emoji: cashprizes.thirdEmoji,
+    prize: cashprizes.thirdPrize
+  }
+]
+  .filter(({ prize }) => String(prize ?? '').trim())
+  .map(({ emoji, prize }) =>
+    `${emoji ? emoji + ' ' : ''}${formatPPCashprize(prize)}`
+);
+
+const cashprizeLine =
+  cashprizeItems.join('\u00A0\u00A0│\u00A0\u00A0');
+
   const maxRR = Math.max(
   1,
   ...sorted.map(([, player]) => Math.max(0, player.rr || 0))
@@ -12119,11 +12141,10 @@ return (
       new TextDisplayBuilder().setContent(
         `## ${EMOJIS.ORGANIZER} LEADERBOARD ${getLeaderboardMonthLabel()}\n` +
         `-# ᴅᴇʀɴɪᴇʀᴇ ᴍɪꜱᴇ ᴀ ᴊᴏᴜʀ : <t:${Math.floor(Date.now() / 1000)}:R>\n` +
-        `-# ᴊᴏᴜᴇᴜʀꜱ ᴘᴀʀᴛɪᴄɪᴘᴀɴᴛꜱ : \`${playerCount}\`\n` +
-`-# ᴄᴀꜱʜᴘʀɪᴢᴇꜱ : ` +
-`${cashprizes.leaderboardEmoji || PP_CASHPRIZE_EMOJI} ${formatPPCashprize(cashprizes.leaderboard)}\u00A0\u00A0│\u00A0\u00A0` +
-`${cashprizes.secondEmoji ? cashprizes.secondEmoji + ' ' : ''}${formatPPCashprize(cashprizes.secondPrize)}\u00A0\u00A0│\u00A0\u00A0` +
-`${cashprizes.thirdEmoji ? cashprizes.thirdEmoji + ' ' : ''}${formatPPCashprize(cashprizes.thirdPrize)}`
+`-# ᴊᴏᴜᴇᴜʀꜱ ᴘᴀʀᴛɪᴄɪᴘᴀɴᴛꜱ : \`${playerCount}\`` +
+(cashprizeLine
+  ? `\n-# ${cashprizeItems.length === 1 ? 'ᴄᴀꜱʜᴘʀɪᴢᴇ' : 'ᴄᴀꜱʜᴘʀɪᴢᴇꜱ'} : ${cashprizeLine}`
+  : '')
 
       )
     )
@@ -12165,55 +12186,40 @@ container.addSeparatorComponents(
     .setSpacing(SeparatorSpacingSize.Large)
 );
 
-if (page === 0) {
+const paginationRow = new ActionRowBuilder().addComponents(
 
-  const openLeaderboardRow = new ActionRowBuilder().addComponents(
+  new ButtonBuilder()
+    .setCustomId(
+      ephemeralPagination
+        ? `leaderboard_page_${page - 1}`
+        : 'leaderboard_public_previous'
+    )
+    .setEmoji({ id: EMOJIS.LEADERBOARD_NEXT_ID })
+    .setStyle(ButtonStyle.Secondary)
+    .setDisabled(page <= 0),
 
-    new ButtonBuilder()
-      .setCustomId('leaderboard_open')
-      .setLabel('Classement complet')
-      .setStyle(ButtonStyle.Secondary),
+  new ButtonBuilder()
+    .setCustomId(
+      ephemeralPagination
+        ? `leaderboard_page_${page + 1}`
+        : 'leaderboard_public_next'
+    )
+    .setEmoji({ id: EMOJIS.LEADERBOARD_PREVIOUS_ID })
+    .setStyle(ButtonStyle.Secondary)
+    .setDisabled(page >= totalPages - 1)
 
+);
+
+if (!ephemeralPagination) {
+  paginationRow.addComponents(
     new ButtonBuilder()
       .setCustomId('leaderboard_clips')
       .setLabel('Clips du mois')
       .setStyle(ButtonStyle.Secondary)
-
-  );
-
-  container.addActionRowComponents(openLeaderboardRow);
-
-if (ephemeralPagination && totalPages > 1) {
-  container.addActionRowComponents(
-    new ActionRowBuilder().addComponents(
-      new ButtonBuilder()
-        .setCustomId('leaderboard_page_1')
-        .setEmoji({ id: EMOJIS.LEADERBOARD_PREVIOUS_ID })
-        .setStyle(ButtonStyle.Secondary)
-    )
   );
 }
 
-} else if (ephemeralPagination) {
-
-  const paginationRow = new ActionRowBuilder().addComponents(
-
-    new ButtonBuilder()
-      .setCustomId(`leaderboard_page_${page - 1}`)
-      .setEmoji({ id: EMOJIS.LEADERBOARD_NEXT_ID })
-      .setStyle(ButtonStyle.Secondary)
-      .setDisabled(page <= 0),
-
-    new ButtonBuilder()
-      .setCustomId(`leaderboard_page_${page + 1}`)
-      .setEmoji({ id: EMOJIS.LEADERBOARD_PREVIOUS_ID })
-      .setStyle(ButtonStyle.Secondary)
-      .setDisabled(page >= totalPages - 1)
-
-  );
-
-  container.addActionRowComponents(paginationRow);
-}
+container.addActionRowComponents(paginationRow);
 
   return container;
 }
@@ -19545,9 +19551,14 @@ if (!updatedClip) {
 
 if (
   interaction.customId === 'leaderboard_open' ||
+  interaction.customId === 'leaderboard_public_next' ||
   interaction.customId?.startsWith('leaderboard_page_')
 ) {
+  const isPublicNext =
+    interaction.customId === 'leaderboard_public_next';
+
   const isOpen =
+    isPublicNext ||
     interaction.customId === 'leaderboard_open';
 
   if (isOpen) {
@@ -19565,7 +19576,9 @@ if (
     await interaction.deferUpdate();
   }
 
-  const page = isOpen
+const page = isPublicNext
+  ? 1
+  : isOpen
     ? 0
     : parseInt(
         interaction.customId.replace(
