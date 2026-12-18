@@ -12018,11 +12018,11 @@ function formatPPCashprize(value) {
   const cleaned = String(value ?? '').trim();
 
   return cleaned
-    ? escapeMarkdown(toSmallCaps(cleaned))
+    ? escapeMarkdown(cleaned)
         .replace(/@/g, '＠')
         .replace(/</g, '＜')
         .replace(/>/g, '＞')
-    : 'ᴀ ᴅᴇꜰɪɴɪʀ';
+    : 'À définir';
 }
 
 async function buildLeaderboardContainer({
