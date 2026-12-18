@@ -11814,22 +11814,30 @@ if (!isAid && offer.officialUrl && !offer.referralTermsUrl) {
 
 const referralSyncLocks = new Map();
 
-async function syncReferralPanels(guild) {
+async function syncReferralPanels(guild, slug = null) {
+  const previous = referralSyncLocks.get(guild.id) ||
+    Promise.resolve();
 
-  if (referralSyncLocks.has(guild.id)) {
-    return referralSyncLocks.get(guild.id);
-  }
+  const syncPromise = previous
+    .catch(() => {})
+    .then(() => performReferralPanelSync(guild, slug));
 
-  const syncPromise = performReferralPanelSync(guild);
   referralSyncLocks.set(guild.id, syncPromise);
 
   try {
     return await syncPromise;
   } finally {
-    referralSyncLocks.delete(guild.id);
+    if (referralSyncLocks.get(guild.id) === syncPromise) {
+      referralSyncLocks.delete(guild.id);
+    }
   }
 }
-async function performReferralPanelSync(guild) {
+
+async function performReferralPanelSync(guild, slug = null) {
+  const offersToSync = Object.entries(REFERRAL_OFFERS)
+    .filter(([, offer]) => !slug || offer.slug === slug);
+
+  if (!offersToSync.length) return;
   await guild.emojis.fetch().catch(error => {
   console.warn(
     '[PARRAINAGES] Impossible d’actualiser les emojis :',
@@ -11845,8 +11853,8 @@ const filterActiveOffers = data =>
     )
   );
 
-const overrideKeys = Object.values(REFERRAL_OFFERS).map(
-  offer => `referralOverrides_${offer.slug}`
+const overrideKeys = offersToSync.map(
+  ([, offer]) => `referralOverrides_${offer.slug}`
 );
 
 const [saved, rawLinks, rawCodes, overrideDocs] =
@@ -11874,7 +11882,7 @@ if (Object.keys(rawCodes || {}).length !== Object.keys(savedCodes).length) {
 }
 
 
-  for (const [channelName, baseOffer] of Object.entries(REFERRAL_OFFERS)) {
+  for (const [channelName, baseOffer] of offersToSync) {
     
 const isAid = baseOffer.category === 'aides';
 
@@ -14068,30 +14076,22 @@ const container = await buildLeaderboardContainer({    sorted,
   console.log('✅ VALORANT — Classement publié ou restauré');
 }
 
-async function notifyPPLeaderboardTop10(channel, msg, sorted) {
-  const ids = sorted.slice(0, 10).map(([id]) => id);
+let leaderboardUpdateQueue = Promise.resolve();
 
-  if (!ids.length) return;
+function updateleaderboardEmbed() {
+  const operation = leaderboardUpdateQueue
+    .catch(() => {})
+    .then(() => performLeaderboardUpdate());
 
-  try {
-    await channel.send({
-      content:
-        '-# [Classement actualisé](' + msg.url + ') · ' +
-        ids.map(id => '<@' + id + '>').join(' '),
-      allowedMentions: {
-        parse: [],
-        users: ids
-      }
-    });
-  } catch (error) {
-    console.error('Erreur notifications TOP 10 PP :', error);
-  }
+  leaderboardUpdateQueue = operation;
+
+  return operation;
 }
 
-async function updateleaderboardEmbed({ notifyTop10 = false } = {}) {
+async function performLeaderboardUpdate() {
   try {
     console.log('🔎 LEADERBOARD — Entrée dans la fonction');
-    const leaderboardData = await getConfigValue('leaderboardData', {});
+    let leaderboardData = await getConfigValue('leaderboardData', {});
 
     const currentMonth = getParisMonthKey();
 
@@ -14135,18 +14135,11 @@ async function updateleaderboardEmbed({ notifyTop10 = false } = {}) {
       }
 
       await initializeLeaderboard(channel.guild);
+      return;
+    }
 
-      if (!notifyTop10) return;
-
-      const restored = await getConfigValue('leaderboardData', {});
-
-      if (
-        !restored.messageId ||
-        restored.channelId !== channel.id ||
-        restored.monthKey !== currentMonth
-      ) return;
-
-      msg = await channel.messages.fetch(restored.messageId);
+    if (msg.author.id !== client.user.id) {
+      throw new Error('Le leaderboard n’appartient pas à Boombot.');
     }
 
     const pointsData = await getAllPoints();
@@ -14170,36 +14163,12 @@ console.log('🔎 LEADERBOARD ÉTAPE 2 — Construction du container');
       page: 0
     });
 
+    if (getParisMonthKey() !== currentMonth) return;
+
     if (!msg.flags.has(MessageFlags.IsComponentsV2)) {
-      const newMsg = await channel.send({
-  components: [container],
-  allowedMentions: { parse: [] },
-  files: [
-    {
-      attachment: path.join(__dirname, 'assets', 'images', 'leaderboard-icon.png'),
-      name: 'leaderboard-icon.png'
-    }
-  ],
-  flags: MessageFlags.IsComponentsV2
-});
-
-      await setConfigValue('leaderboardData', {
-  messageId: newMsg.id,
-  channelId: channel.id,
-  monthKey: leaderboardData.monthKey || getParisMonthKey()
-});
-
-      await msg.delete().catch(() => {});
-
-      if (notifyTop10) {
-        await notifyPPLeaderboardTop10(channel, newMsg, sorted);
-      }
-
-      console.log('✅ Leaderboard recréé en Components V2');
+      console.warn('Leaderboard ancien format : aucune suppression automatique.');
       return;
     }
-
-console.log('🔎 LEADERBOARD ÉTAPE 3 — Modification du message Discord');
 
     
 const leaderboardIconName = 'leaderboard-icon.png';
@@ -14240,10 +14209,6 @@ editPayload.files = [
 
 
 await msg.edit(editPayload);
-
-if (notifyTop10) {
-  await notifyPPLeaderboardTop10(channel, msg, sorted);
-}
 
     console.log('✅ Leaderboard mis à jour');
 
@@ -16758,7 +16723,7 @@ value.some(([title, detail]) =>
 
 
     // Actualisation des fiches Discord
-    await syncReferralPanels(interaction.guild);
+    await syncReferralPanels(interaction.guild, slug);
 
     return interaction.editReply({
       content:
@@ -22083,10 +22048,7 @@ if (!isTestGame) {
       `⚠️ RR déjà attribués pour la partie ${game.id}`
     );
   }
-
-  await updateleaderboardEmbed({
-    notifyTop10: pointsApplied
-  }).catch(err =>
+  await updateleaderboardEmbed().catch(err =>
     console.error('Erreur update leaderboard après partie :', err)
   );
 }
