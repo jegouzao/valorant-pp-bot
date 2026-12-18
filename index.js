@@ -2134,8 +2134,7 @@ const {
   BOT_OWNER_ID,
   ORGANIZER_ROLE_ID,
   OG_ROLE_ID,
-  WINNER_ROLE_ID,
-  BOOSTER_ROLE_ID
+  WINNER_ROLE_ID
 } = SERVER;
 
 const RR_VALUES = {
@@ -12518,75 +12517,7 @@ rest.put(Routes.applicationGuildCommands(process.env.CLIENT_ID, process.env.GUIL
   .then(() => console.log('✅ Slash commands enregistrées'))
   .catch(console.error);
 
-async function cleanupOrphanClips(guild) {
-  try {
-    const monthKey = getParisMonthKey();
 
-    const clips = await Clip.find({
-      guildId: guild.id,
-      monthKey
-    });
-
-    let deletedCount = 0;
-
-    for (const clip of clips) {
-      let channel;
-
-      try {
-        channel =
-          guild.channels.cache.get(clip.channelId) ||
-          await guild.channels.fetch(clip.channelId);
-      } catch (err) {
-        console.warn(
-          `⚠️ Salon inaccessible pour le clip ${clip._id}:`,
-          err.message
-        );
-        continue;
-      }
-
-      if (!channel?.isTextBased()) continue;
-
-      try {
-        await channel.messages.fetch(clip.messageId);
-        continue;
-      } catch (err) {
-        // 10008 = message définitivement introuvable.
-        // Toute autre erreur : on conserve les données.
-        if (err.code !== 10008) {
-          console.warn(
-            `⚠️ Vérification impossible pour le clip ${clip._id}:`,
-            err.message
-          );
-          continue;
-        }
-      }
-
-      if (clip.botMessageId) {
-        try {
-          const botMessage =
-            await channel.messages.fetch(clip.botMessageId);
-
-          if (botMessage.deletable) {
-            await botMessage.delete();
-          }
-        } catch (err) {
-          console.warn(
-            `⚠️ Nettoyage du message bot impossible : ${err.message}`
-          );
-        }
-      }
-
-      await Clip.deleteOne({ _id: clip._id });
-      deletedCount++;
-    }
-
-    console.log(
-      `🧹 Nettoyage clips terminé : ${deletedCount} supprimé(s)`
-    );
-  } catch (err) {
-    console.error('❌ Erreur cleanupOrphanClips :', err);
-  }
-}
 
 async function syncServerTagRole(userId, user = null) {
   try {
@@ -13627,8 +13558,6 @@ await checkMonthlyLeaderboardRollover(guild);
     monthlyCheckRunning = false;
   }
 }, 15000);
-
-// await checkMonthlyLeaderboardRollover(guild);
 
 console.log(
   `${colors.green}✅ Annonce mensuelle des gagnants activée${colors.reset}`
@@ -16009,7 +15938,7 @@ function buildResultContainer({
       )
     : null;
 
-const formatPlayers = (players, teamEmoji, small = false) =>
+const formatPlayers = (players, small = false) =>
   players.map(player => {
     const line =
       `${player.rankEmoji || ''} <@${player.id}>${player.communityBadge || ''}` +
@@ -16049,7 +15978,6 @@ const formatPlayers = (players, teamEmoji, small = false) =>
   new TextDisplayBuilder().setContent(
     formatPlayers(
       attackers,
-      PP_TEAM_EMOJIS.ATTACK,
       !attackWon
     )
   )
@@ -16065,7 +15993,6 @@ const formatPlayers = (players, teamEmoji, small = false) =>
   new TextDisplayBuilder().setContent(
     formatPlayers(
       defenders,
-      PP_TEAM_EMOJIS.DEFENSE,
       attackWon
     )
   )
@@ -22371,23 +22298,6 @@ await setConfigValue(`ppTest_${game.id}`, false);
         allowedMentions: { parse: [] }
       });
     }
-
-
-    function getRankEmojiFromMember(member) {
-  if (!member) return rankEmojis.Unranked || '';
-
-  const rankKey = Object.entries(RANK_ROLES).find(
-    ([, roleId]) => member.roles.cache.has(roleId)
-  )?.[0];
-
-  if (!rankKey) {
-    return rankEmojis.Unranked || '';
-  }
-
-  const emojiKey = rankKey.replace(/([A-Za-z]+)(\d)$/, '$1 $2');
-
-  return rankEmojis[emojiKey] || '';
-}
 
 
 
