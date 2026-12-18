@@ -11978,6 +11978,42 @@ const PP_CASHPRIZE_EMOJI =
   return `<${emoji.animated ? 'a' : ''}:${emoji.name}:${emoji.id}>`;
 }
 
+function formatPPCashprizeInput(emoji, prize) {
+  const id = String(emoji || '')
+    .match(/:(\d{17,20})>$/)?.[1] || '';
+
+  const text = String(prize || '');
+
+  return id ? `${id} | ${text}` : text;
+}
+
+async function parsePPCashprizeInput(
+  guild,
+  value,
+  fallbackEmoji = ''
+) {
+  const input = String(value || '').trim();
+  const separator = input.indexOf('|');
+
+  const emojiInput = separator === -1
+    ? ''
+    : input.slice(0, separator).trim();
+
+  const prize = separator === -1
+    ? input
+    : input.slice(separator + 1).trim();
+
+  const emoji = emojiInput
+    ? await resolvePPCashprizeEmoji(guild, emojiInput)
+    : fallbackEmoji;
+
+  if (emoji === null || prize.length > 80) {
+    return null;
+  }
+
+  return { emoji, prize };
+}
+
 function formatPPCashprize(value) {
   const cleaned = String(value ?? '').trim();
 
@@ -12055,10 +12091,14 @@ const lines = pagePlayers.map(([id, data], idx) => {
   const rankEmoji =
     getRankEmojiFromMember(member);
 
-    const positionDisplay =
-  globalIndex === 0
-? EMOJIS.TOP1
-    : `#${globalIndex + 1}`;
+const podiumEmojis = [
+  cashprizes.leaderboardEmoji || PP_CASHPRIZE_EMOJI,
+  cashprizes.secondEmoji,
+  cashprizes.thirdEmoji
+];
+
+const positionDisplay =
+  podiumEmojis[globalIndex] || `#${globalIndex + 1}`;
 
 return (
   `### ${positionDisplay} ` +
@@ -12080,7 +12120,10 @@ return (
         `## ${EMOJIS.ORGANIZER} LEADERBOARD ${getLeaderboardMonthLabel()}\n` +
         `-# ᴅᴇʀɴɪᴇʀᴇ ᴍɪꜱᴇ ᴀ ᴊᴏᴜʀ : <t:${Math.floor(Date.now() / 1000)}:R>\n` +
         `-# ᴊᴏᴜᴇᴜʀꜱ ᴘᴀʀᴛɪᴄɪᴘᴀɴᴛꜱ : \`${playerCount}\`\n` +
-        `-# ᴄᴀꜱʜᴘʀɪᴢᴇ ᴅᴜ ᴍᴏɪꜱ : ${cashprizes.leaderboardEmoji || PP_CASHPRIZE_EMOJI} ${formatPPCashprize(cashprizes.leaderboard)}`
+        `-# ᴄᴀꜱʜᴘʀɪᴢᴇꜱ ᴅᴜ ᴍᴏɪꜱ : ` +
+`#1 ${cashprizes.leaderboardEmoji || PP_CASHPRIZE_EMOJI} ${formatPPCashprize(cashprizes.leaderboard)} · ` +
+`#2 ${cashprizes.secondEmoji ? cashprizes.secondEmoji + ' ' : ''}${formatPPCashprize(cashprizes.secondPrize)} · ` +
+`#3 ${cashprizes.thirdEmoji ? cashprizes.thirdEmoji + ' ' : ''}${formatPPCashprize(cashprizes.thirdPrize)}`
 
       )
     )
@@ -15781,36 +15824,50 @@ client.on('interactionCreate', async (interaction) => {
         {}
       );
 
-      const modal = new ModalBuilder()
-        .setCustomId(`pp_cashprize_${month}`)
-        .setTitle('Cashprize du mois');
+const modal = new ModalBuilder()
+  .setCustomId(`pp_cashprize_${month}`)
+  .setTitle('Cashprizes du mois');
 
-for (const [id, label, value] of [
-  ['leaderboard', 'Cashprize du mois', prizes.leaderboard],
-  ['leaderboard_emoji', 'Emoji du cashprize', prizes.leaderboardEmoji]
+for (const [id, label, emoji, prize] of [
+  [
+    'podium_1',
+    '#1 — Emoji | Récompense',
+    prizes.leaderboardEmoji || PP_CASHPRIZE_EMOJI,
+    prizes.leaderboard
+  ],
+  [
+    'podium_2',
+    '#2 — Emoji | Récompense',
+    prizes.secondEmoji,
+    prizes.secondPrize
+  ],
+  [
+    'podium_3',
+    '#3 — Emoji | Récompense',
+    prizes.thirdEmoji,
+    prizes.thirdPrize
+  ]
 ]) {
-        const input = new TextInputBuilder()
-          .setCustomId(id)
-          .setLabel(label)
-          .setStyle(TextInputStyle.Short)
-          .setPlaceholder(
-  id.endsWith('_emoji')
-    ? 'ID de l’emoji — vide = emoji par défaut'
-    : 'Ex. : 20 € — vide = À définir'
-)
-          .setMaxLength(80)
-          .setRequired(false);
+  const input = new TextInputBuilder()
+    .setCustomId(id)
+    .setLabel(label)
+    .setStyle(TextInputStyle.Short)
+    .setPlaceholder('ID emoji | Récompense')
+    .setMaxLength(140)
+    .setRequired(false);
 
-        if (value) {
-          input.setValue(String(value));
-        }
+  const value = formatPPCashprizeInput(emoji, prize);
 
-        modal.addComponents(
-          new ActionRowBuilder().addComponents(input)
-        );
-      }
+  if (value) {
+    input.setValue(value);
+  }
 
-      return interaction.showModal(modal);
+  modal.addComponents(
+    new ActionRowBuilder().addComponents(input)
+  );
+}
+
+return interaction.showModal(modal);
     }
 
     if (
@@ -15832,15 +15889,28 @@ for (const [id, label, value] of [
         flags: MessageFlags.Ephemeral
       });
 
-const leaderboardEmoji = await resolvePPCashprizeEmoji(
+const fields = interaction.fields;
+
+const first = await parsePPCashprizeInput(
   interaction.guild,
-  interaction.fields.getTextInputValue('leaderboard_emoji')
+  fields.getTextInputValue('podium_1'),
+  PP_CASHPRIZE_EMOJI
 );
 
-if (!leaderboardEmoji) {
+const second = await parsePPCashprizeInput(
+  interaction.guild,
+  fields.getTextInputValue('podium_2')
+);
+
+const third = await parsePPCashprizeInput(
+  interaction.guild,
+  fields.getTextInputValue('podium_3')
+);
+
+if (!first || !second || !third) {
   return simpleEditReply(
     interaction,
-    'Emoji introuvable. Utilise un ID d’emoji du serveur ou de Boombot.'
+    'Format invalide : ID emoji | Récompense (80 caractères maximum).'
   );
 }
 
@@ -15852,16 +15922,21 @@ if (month !== getParisMonthKey()) {
 }
 
 await setConfigValue(`ppCashprize_${month}`, {
-  leaderboard: interaction.fields
-    .getTextInputValue('leaderboard').trim(),
-  leaderboardEmoji
+  leaderboard: first.prize,
+  leaderboardEmoji: first.emoji,
+
+  secondPrize: second.prize,
+  secondEmoji: second.emoji,
+
+  thirdPrize: third.prize,
+  thirdEmoji: third.emoji
 });
 
       await updateleaderboardEmbed();
 
       return simpleEditReply(
         interaction,
-        'Cashprize du mois enregistré.'
+ 'Cashprizes du mois enregistrés.'
       );
     }
 
