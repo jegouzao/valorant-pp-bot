@@ -12511,6 +12511,7 @@ return container;
 }
 
 // ===== Commandes contextuelles =====
+// ===== Commandes contextuelles =====
 const commands = [
   {
     name: 'Modifier la fiche',
@@ -12528,9 +12529,13 @@ const commands = [
     type: 3,
     default_member_permissions:
       PermissionFlagsBits.Administrator.toString()
+  },
+  {
+    name: 'Rééquilibrer',
+    type: 3,
+    default_member_permissions: '0'
   }
 ];
-
 
 const rest = new REST({ version: '10' }).setToken(process.env.TOKEN);
 rest.put(Routes.applicationGuildCommands(process.env.CLIENT_ID, process.env.GUILD_ID), { body: commands })
@@ -21118,26 +21123,57 @@ await member.voice.setChannel(vc);
       }
     }
 
-    // ── RÉÉQUILIBRAGE PP ──
-if (interaction.customId?.startsWith('pp_rebalance_')) {
+// ── RÉÉQUILIBRAGE PP ──
+const isPPRebalanceContext =
+  interaction.isMessageContextMenuCommand() &&
+  interaction.commandName === 'Rééquilibrer';
 
-  const match = interaction.customId.match(
-    /^pp_rebalance_(open|random|duo)_(.+)$/
+if (
+  isPPRebalanceContext ||
+  interaction.customId?.startsWith('pp_rebalance_')
+) {
+  if (
+    interaction.guildId !== process.env.GUILD_ID
+  ) {
+    return simpleReply(
+      interaction,
+      'Commande indisponible sur ce serveur.'
+    );
+  }
+
+  const match = interaction.customId?.match(
+    /^pp_rebalance_(random|duo)_(.+)$/
   );
 
-  if (!match) return;
+  if (!isPPRebalanceContext && !match) return;
 
-  const [, action, gameId] = match;
+  if (
+    isPPRebalanceContext &&
+    interaction.targetMessage?.author?.id !== client.user.id
+  ) {
+    return simpleReply(
+      interaction,
+      'Sélectionne le message de la PP en cours.'
+    );
+  }
+
+  const action = isPPRebalanceContext
+    ? 'open'
+    : match[1];
 
   const target = gamesData.games.find(g =>
-    g.id === gameId &&
-    g.channelId === interaction.channelId
+    g.channelId === interaction.channelId &&
+    (
+      isPPRebalanceContext
+        ? g.manageMessageId === interaction.targetMessage.id
+        : g.id === match[2]
+    )
   );
 
   if (!target || !canRebalancePP(target)) {
     return simpleReply(
       interaction,
-      'Rééquilibrage indisponible : délai de préparation dépassé.'
+      'Rééquilibrage indisponible : partie introuvable ou délai de préparation dépassé.'
     );
   }
 
@@ -21151,7 +21187,7 @@ if (interaction.customId?.startsWith('pp_rebalance_')) {
     );
   }
 
-  if (action === 'open' && interaction.isButton()) {
+  if (isPPRebalanceContext) {
 
     const options = [
       ...target.attackers,
@@ -22155,11 +22191,6 @@ new ButtonBuilder()
   .setLabel('Défenseurs')
   .setEmoji({ id: EMOJIS.GAME_BUTTON_2_ID })
   .setStyle(ButtonStyle.Secondary),
-
-  new ButtonBuilder()
-    .setCustomId(`pp_rebalance_open_${game.id}`)
-    .setLabel('Rééquilibrer')
-    .setStyle(ButtonStyle.Secondary),
 
   new ButtonBuilder()
     .setCustomId('cancel_game')
