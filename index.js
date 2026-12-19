@@ -15801,6 +15801,406 @@ async function commitPPAnnotationHistory(
   }
 }
 
+const RANK_VALUES_BY_ID = {
+  [RANK_ROLES.Radiant]: 70,
+
+  [RANK_ROLES.Immortal3]: 61,
+  [RANK_ROLES.Immortal2]: 55,
+  [RANK_ROLES.Immortal1]: 46,
+
+  [RANK_ROLES.Ascendant3]: 44,
+  [RANK_ROLES.Ascendant2]: 36,
+  [RANK_ROLES.Ascendant1]: 32,
+
+  [RANK_ROLES.Diamond3]: 30,
+  [RANK_ROLES.Diamond2]: 29,
+  [RANK_ROLES.Diamond1]: 28,
+
+  [RANK_ROLES.Platinum3]: 27,
+  [RANK_ROLES.Platinum2]: 25,
+  [RANK_ROLES.Platinum1]: 23,
+
+  [RANK_ROLES.Gold3]: 22,
+  [RANK_ROLES.Gold2]: 21,
+  [RANK_ROLES.Gold1]: 20,
+
+  [RANK_ROLES.Silver3]: 19,
+  [RANK_ROLES.Silver2]: 18,
+  [RANK_ROLES.Silver1]: 18,
+
+  [RANK_ROLES.Bronze3]: 17,
+  [RANK_ROLES.Bronze2]: 17,
+  [RANK_ROLES.Bronze1]: 16,
+
+  [RANK_ROLES.Iron3]: 14,
+  [RANK_ROLES.Iron2]: 12,
+  [RANK_ROLES.Iron1]: 10
+};
+
+function getPPBalancePlayers(guild, ids) {
+  return ids.map(id => {
+    const member = guild.members.cache.get(id);
+
+    return {
+      id,
+      member,
+      rankValue: member
+        ? Math.max(
+            0,
+            ...member.roles.cache.map(
+              role => RANK_VALUES_BY_ID[role.id] || 0
+            )
+          )
+        : 0
+    };
+  });
+}
+
+function balancePPTeams(
+  players,
+  { previous = [], duo = [] } = {}
+) {
+  players = [...players].sort(
+    (a, b) => b.rankValue - a.rankValue
+  );
+
+  if (
+    TEST_MODE &&
+    players.length !== 10 &&
+    !previous.length &&
+    !duo.length
+  ) {
+    const attackers = [];
+    const defenders = [];
+
+    let sumA = 0;
+    let sumB = 0;
+
+    for (const player of players) {
+      if (sumA <= sumB) {
+        attackers.push(player);
+        sumA += player.rankValue;
+      } else {
+        defenders.push(player);
+        sumB += player.rankValue;
+      }
+    }
+
+    return { attackers, defenders };
+  }
+
+  if (
+    players.length !== 10 ||
+    new Set(players.map(p => p.id)).size !== 10
+  ) {
+    throw new Error('Dix joueurs distincts sont nécessaires.');
+  }
+
+  const old = new Set(previous);
+  let best = null;
+
+  for (let mask = 0; mask < 1024; mask++) {
+
+    const attackers = players.filter(
+      (_, i) => mask & (1 << i)
+    );
+
+    if (attackers.length !== 5) continue;
+
+    const ids = new Set(
+      attackers.map(p => p.id)
+    );
+
+    // Exclure les anciennes équipes et leur inversion.
+    if (
+      old.size &&
+      (
+        attackers.every(p => old.has(p.id)) ||
+        attackers.every(p => !old.has(p.id))
+      )
+    ) continue;
+
+    // Garder les deux membres du duo ensemble.
+    if (
+      duo.length === 2 &&
+      ids.has(duo[0]) !== ids.has(duo[1])
+    ) continue;
+
+    const defenders = players.filter(
+      p => !ids.has(p.id)
+    );
+
+    const sum = team => team.reduce(
+      (n, p) => n + p.rankValue,
+      0
+    );
+
+    const diff = Math.abs(
+      sum(attackers) - sum(defenders)
+    );
+
+    if (!best || diff < best.diff) {
+      best = { attackers, defenders, diff };
+    }
+  }
+
+  if (!best) {
+    throw new Error('Aucun nouvel équilibrage possible.');
+  }
+
+  return best;
+}
+
+function canRebalancePP(game) {
+  if (
+    !game?.manageMessageId ||
+    game.attackers?.length !== 5 ||
+    game.defenders?.length !== 5
+  ) return false;
+
+  const started = Number(
+    (BigInt(game.manageMessageId) >> 22n) +
+    1420070400000n
+  );
+
+  return Date.now() - started < 180_000;
+}
+
+async function rebalancePP(interaction, game, duo) {
+  const guild = interaction.guild;
+
+  const oldA = game.attackers;
+  const oldB = game.defenders;
+
+  const playerIds = [...oldA, ...oldB].map(p => p.id);
+
+  if (
+    duo.length &&
+    (
+      duo.length !== 2 ||
+      new Set(duo).size !== 2 ||
+      duo.some(id => !playerIds.includes(id))
+    )
+  ) {
+    throw new Error('Duo invalide.');
+  }
+
+  const att = await guild.channels.fetch(game.attVC);
+  const def = await guild.channels.fetch(game.defVC);
+
+  const channel = await guild.channels.fetch(game.channelId);
+  const message = await channel.messages.fetch(game.manageMessageId);
+
+  for (const [team, vc] of [[oldA, att], [oldB, def]]) {
+    for (const p of team) {
+      if (
+        guild.members.cache.get(p.id)?.voice.channelId !== vc.id
+      ) {
+        throw new Error(
+          'Les dix joueurs doivent être dans leurs vocaux respectifs.'
+        );
+      }
+    }
+  }
+
+  const balanced = balancePPTeams(
+    getPPBalancePlayers(guild, playerIds),
+    {
+      previous: oldA.map(p => p.id),
+      duo
+    }
+  );
+
+  // Conserver le container et ses informations.
+  const original = message.components[0].toJSON();
+  const panel = structuredClone(original);
+
+  const teamBlocks = [
+    PP_TEAM_EMOJIS.ATTACK,
+    PP_TEAM_EMOJIS.DEFENSE
+  ].map(emoji =>
+    panel.components.find(c =>
+      c.type === 10 &&
+      c.content?.startsWith('-# ' + emoji)
+    )
+  );
+
+  if (teamBlocks.some(c => !c)) {
+    throw new Error('Affichage des équipes introuvable.');
+  }
+
+  const lines = teamBlocks.flatMap(
+    c => c.content.split('\n')
+  );
+
+  const lineById = new Map(
+    lines.map(line => [
+      line.match(/<@(\d+)>/)?.[1],
+      line
+    ])
+  );
+
+  if (playerIds.some(id => !lineById.has(id))) {
+    throw new Error('Affichage incomplet.');
+  }
+
+  for (const [i, team] of [
+    balanced.attackers,
+    balanced.defenders
+  ].entries()) {
+
+    const emoji = i === 0
+      ? PP_TEAM_EMOJIS.ATTACK
+      : PP_TEAM_EMOJIS.DEFENSE;
+
+    teamBlocks[i].content = team.map(p =>
+      lineById.get(p.id).replace(
+        /^(-# )<a?:[^>]+>/,
+        '$1' + emoji
+      )
+    ).join('\n');
+  }
+
+  // Sauvegarder les permissions actuelles.
+  const snapshot = vc =>
+    [...vc.permissionOverwrites.cache.values()].map(o => ({
+      id: o.id,
+      type: o.type,
+      allow: o.allow.bitfield,
+      deny: o.deny.bitfield
+    }));
+
+  const permsA = snapshot(att);
+  const permsB = snapshot(def);
+
+  const limitA = att.userLimit;
+  const limitB = def.userLimit;
+
+  const makePerms = (perms, team) => [
+    ...perms.filter(o => !playerIds.includes(o.id)),
+
+    ...team.map(p => ({
+      id: p.id,
+      type: 1,
+      allow:
+        PermissionFlagsBits.ViewChannel |
+        PermissionFlagsBits.Connect |
+        PermissionFlagsBits.Speak,
+      deny: 0n
+    }))
+  ];
+
+  const oldSide = new Map([
+    ...oldA.map(p => [p.id, att]),
+    ...oldB.map(p => [p.id, def])
+  ]);
+
+  const moved = [];
+  let changed = false;
+
+  try {
+    await att.setUserLimit(0);
+    await def.setUserLimit(0);
+
+    // Actualiser les équipes avant les déplacements
+    // pour préserver le système anti-espionnage.
+    game.attackers = balanced.attackers.map(p => ({
+      id: p.id,
+      member: p.member
+    }));
+
+    game.defenders = balanced.defenders.map(p => ({
+      id: p.id,
+      member: p.member
+    }));
+
+    changed = true;
+
+    await att.permissionOverwrites.set(
+      makePerms(permsA, game.attackers)
+    );
+
+    await def.permissionOverwrites.set(
+      makePerms(permsB, game.defenders)
+    );
+
+    for (const [team, vc] of [
+      [game.attackers, att],
+      [game.defenders, def]
+    ]) {
+      for (const p of team) {
+        if (oldSide.get(p.id).id === vc.id) continue;
+
+        const member = guild.members.cache.get(p.id);
+
+        moved.push(p.id);
+
+        await member.voice.setChannel(
+          vc,
+          'Rééquilibrage PP'
+        );
+      }
+    }
+
+    await saveGame(game);
+
+    await message.edit({
+      components: [panel],
+      allowedMentions: { parse: [] }
+    });
+
+  } catch (error) {
+
+    // Tentative de restauration de l'état initial.
+    game.attackers = oldA;
+    game.defenders = oldB;
+
+    if (changed) {
+      const restore = async fn => {
+        try {
+          await fn();
+        } catch (e) {
+          console.error(
+            'Échec restauration rééquilibrage PP :',
+            e
+          );
+        }
+      };
+
+      await restore(() =>
+        att.permissionOverwrites.set(permsA)
+      );
+
+      await restore(() =>
+        def.permissionOverwrites.set(permsB)
+      );
+
+      for (const id of moved.reverse()) {
+        await restore(() =>
+          guild.members.cache.get(id).voice.setChannel(
+            oldSide.get(id)
+          )
+        );
+      }
+
+      await restore(() => saveGame(game));
+
+      await restore(() => message.edit({
+        components: [original],
+        allowedMentions: { parse: [] }
+      }));
+    }
+
+    throw error;
+
+  } finally {
+    await att.setUserLimit(limitA).catch(console.error);
+    await def.setUserLimit(limitB).catch(console.error);
+  }
+
+  return balanced.diff;
+}
+
 // ── Container "Partie en cours" ──
 function buildInGameContainer({
   attackersText,
@@ -20718,6 +21118,143 @@ await member.voice.setChannel(vc);
       }
     }
 
+    // ── RÉÉQUILIBRAGE PP ──
+if (interaction.customId?.startsWith('pp_rebalance_')) {
+
+  const match = interaction.customId.match(
+    /^pp_rebalance_(open|random|duo)_(.+)$/
+  );
+
+  if (!match) return;
+
+  const [, action, gameId] = match;
+
+  const target = gamesData.games.find(g =>
+    g.id === gameId &&
+    g.channelId === interaction.channelId
+  );
+
+  if (!target || !canRebalancePP(target)) {
+    return simpleReply(
+      interaction,
+      'Rééquilibrage indisponible : délai de préparation dépassé.'
+    );
+  }
+
+  if (
+    interaction.user.id !== target.creatorId &&
+    interaction.user.id !== BOT_OWNER_ID
+  ) {
+    return simpleReply(
+      interaction,
+      'Seul le créateur de la partie peut rééquilibrer.'
+    );
+  }
+
+  if (action === 'open' && interaction.isButton()) {
+
+    const options = [
+      ...target.attackers,
+      ...target.defenders
+    ].map(p => ({
+      label: (
+        interaction.guild.members.cache.get(p.id)?.displayName ||
+        p.id
+      ).slice(0, 100),
+      value: p.id
+    }));
+
+    return interaction.reply({
+      components: [
+        new ContainerBuilder()
+
+          .addTextDisplayComponents(
+            new TextDisplayBuilder().setContent(
+              '## Rééquilibrer\n' +
+              '-# À utiliser uniquement avant de démarrer la partie sur VALORANT.'
+            )
+          )
+
+          .addActionRowComponents(
+            new ActionRowBuilder().addComponents(
+              new ButtonBuilder()
+                .setCustomId(`pp_rebalance_random_${target.id}`)
+                .setLabel('Nouvel équilibrage')
+                .setStyle(ButtonStyle.Secondary)
+            )
+          )
+
+          .addActionRowComponents(
+            new ActionRowBuilder().addComponents(
+              new StringSelectMenuBuilder()
+                .setCustomId(`pp_rebalance_duo_${target.id}`)
+                .setPlaceholder('Sélectionner un duo')
+                .setMinValues(2)
+                .setMaxValues(2)
+                .addOptions(options)
+            )
+          )
+      ],
+
+      flags:
+        MessageFlags.Ephemeral |
+        MessageFlags.IsComponentsV2
+    });
+  }
+
+  if (!(
+    (action === 'random' && interaction.isButton()) ||
+    (action === 'duo' && interaction.isStringSelectMenu())
+  )) return;
+
+  if (gameLocks[target.id]) {
+    return simpleReply(
+      interaction,
+      'Une opération est déjà en cours.'
+    );
+  }
+
+  gameLocks[target.id] = true;
+
+  try {
+    await interaction.deferReply({
+      flags: MessageFlags.Ephemeral
+    });
+
+    await ppSpectatorUpdateQueues.get(target.id)?.catch(() => {});
+
+    if (!canRebalancePP(target)) {
+      throw new Error('Délai de préparation dépassé.');
+    }
+
+    await rebalancePP(
+      interaction,
+      target,
+      action === 'duo' ? interaction.values : []
+    );
+
+    await simpleEditReply(
+      interaction,
+      '✅ Équipes rééquilibrées.'
+    );
+
+  } catch (error) {
+    console.error('Rééquilibrage PP :', error);
+
+    if (interaction.deferred) {
+      await simpleEditReply(
+        interaction,
+        '❌ Rééquilibrage impossible : ' + error.message
+      ).catch(console.error);
+    }
+
+  } finally {
+    delete gameLocks[target.id];
+  }
+
+  return;
+}
+
     // ── RELANCE : demander un NOUVEAU code, sans réutiliser l'ancien ──
 if (interaction.isButton() && interaction.customId === 'pp_relaunch') {
   const authorized = interaction.user.id === BOT_OWNER_ID ||
@@ -21322,150 +21859,12 @@ if (
             registrationMsg.delete().catch(() => {});
           }
 
-          function balanceTeams(players) {
+          const sortedPlayers = getPPBalancePlayers(
+            interaction.guild,
+            game.players
+          );
 
-  players = [...players].sort(
-  (a, b) => b.rankValue - a.rankValue
-);
-
-  // ── MODE TEST : fonctionne avec 1, 2, 3... joueurs ──
-  if (TEST_MODE && players.length !== 10) {
-
-    const attackers = [];
-    const defenders = [];
-
-    let sumA = 0;
-    let sumB = 0;
-
-    for (const player of players) {
-
-      if (sumA <= sumB) {
-        attackers.push(player);
-        sumA += player.rankValue;
-      } else {
-        defenders.push(player);
-        sumB += player.rankValue;
-      }
-    }
-
-    return {
-      attackers,
-      defenders
-    };
-  }
-
-  // ── MODE NORMAL : vrai 5v5 ──
-  if (players.length !== 10) {
-    throw new Error(
-      `Équilibrage impossible : ${players.length} joueurs au lieu de 10.`
-    );
-  }
-
-  let best = null;
-
-  function combinations(arr, k, start = 0, combo = [], result = []) {
-    if (combo.length === k) {
-      result.push([...combo]);
-      return result;
-    }
-
-    for (let i = start; i < arr.length; i++) {
-      combo.push(arr[i]);
-      combinations(arr, k, i + 1, combo, result);
-      combo.pop();
-    }
-
-    return result;
-  }
-
-  const allAttackCombinations = combinations(players, 5);
-
-  for (const attackers of allAttackCombinations) {
-
-    const attackerIds = new Set(
-      attackers.map(p => p.id)
-    );
-
-    const defenders = players.filter(
-      p => !attackerIds.has(p.id)
-    );
-
-    const sumA = attackers.reduce(
-      (sum, p) => sum + p.rankValue,
-      0
-    );
-
-    const sumB = defenders.reduce(
-      (sum, p) => sum + p.rankValue,
-      0
-    );
-
-    const diff = Math.abs(sumA - sumB);
-
-    if (!best || diff < best.diff) {
-      best = {
-        attackers,
-        defenders,
-        diff
-      };
-    }
-  }
-
-  return {
-    attackers: best.attackers,
-    defenders: best.defenders
-  };
-}
-const RANK_VALUES_BY_ID = {
-  [RANK_ROLES.Radiant]: 70,
-
-  [RANK_ROLES.Immortal3]: 61,
-  [RANK_ROLES.Immortal2]: 55,
-  [RANK_ROLES.Immortal1]: 46,
-
-  [RANK_ROLES.Ascendant3]: 44,
-  [RANK_ROLES.Ascendant2]: 36,
-  [RANK_ROLES.Ascendant1]: 32,
-
-  [RANK_ROLES.Diamond3]: 30,
-  [RANK_ROLES.Diamond2]: 29,
-  [RANK_ROLES.Diamond1]: 28,
-
-  [RANK_ROLES.Platinum3]: 27,
-  [RANK_ROLES.Platinum2]: 25,
-  [RANK_ROLES.Platinum1]: 23,
-
-  [RANK_ROLES.Gold3]: 22,
-  [RANK_ROLES.Gold2]: 21,
-  [RANK_ROLES.Gold1]: 20,
-
-  [RANK_ROLES.Silver3]: 19,
-  [RANK_ROLES.Silver2]: 18,
-  [RANK_ROLES.Silver1]: 18,
-
-  [RANK_ROLES.Bronze3]: 17,
-  [RANK_ROLES.Bronze2]: 17,
-  [RANK_ROLES.Bronze1]: 16,
-
-  [RANK_ROLES.Iron3]: 14,
-  [RANK_ROLES.Iron2]: 12,
-  [RANK_ROLES.Iron1]: 10
-};
-
-          const sortedPlayers = game.players.map(userId => {
-            const member = interaction.guild.members.cache.get(userId);
-            const rankValue = member
-  ? Math.max(
-      0,
-      ...member.roles.cache.map(
-        role => RANK_VALUES_BY_ID[role.id] || 0
-      )
-    )
-  : 0;
-            return { id: userId, member, rankValue };
-          });
-
-          const balanced = balanceTeams(sortedPlayers);
+          const balanced = balancePPTeams(sortedPlayers);
           if (
   !TEST_MODE &&
   (balanced.attackers.length !== 5 || balanced.defenders.length !== 5)
@@ -21756,6 +22155,11 @@ new ButtonBuilder()
   .setLabel('Défenseurs')
   .setEmoji({ id: EMOJIS.GAME_BUTTON_2_ID })
   .setStyle(ButtonStyle.Secondary),
+
+  new ButtonBuilder()
+    .setCustomId(`pp_rebalance_open_${game.id}`)
+    .setLabel('Rééquilibrer')
+    .setStyle(ButtonStyle.Secondary),
 
   new ButtonBuilder()
     .setCustomId('cancel_game')
