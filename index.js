@@ -15842,13 +15842,55 @@ const RANK_VALUES_BY_ID = {
   [RANK_ROLES.Iron1]: 10
 };
 
-function getPPBalancePlayers(guild, ids) {
+const PP_RANK_TOLERANCE = 2;
+const PP_RIVALRY_MAX_GAP = 30;
+
+async function getPPBalancePlayers(guild, ids) {
+  let leaderboard = new Map();
+
+  try {
+    await withPointsLock(async () => {
+      const month = getParisMonthKey();
+
+      const config = await getConfigValue(
+        'leaderboardData',
+        {}
+      );
+
+      if (config.monthKey !== month) return;
+
+      const sorted = sortLeaderboardPlayers(
+        await getAllPoints()
+      );
+
+      if (getParisMonthKey() !== month) return;
+
+      leaderboard = new Map(
+        sorted.map(([id, data], index) => [
+          id,
+          {
+            rr: Number(data.rr ?? 0),
+            position: index + 1
+          }
+        ])
+      );
+    });
+
+  } catch (error) {
+    console.error(
+      '[PP] Lecture du classement impossible :',
+      error
+    );
+  }
+
   return ids.map(id => {
     const member = guild.members.cache.get(id);
+    const stats = leaderboard.get(id);
 
     return {
       id,
       member,
+
       rankValue: member
         ? Math.max(
             0,
@@ -15856,7 +15898,13 @@ function getPPBalancePlayers(guild, ids) {
               role => RANK_VALUES_BY_ID[role.id] || 0
             )
           )
-        : 0
+        : 0,
+
+      rr: Number.isFinite(stats?.rr)
+        ? stats.rr
+        : null,
+
+      position: stats?.position ?? null
     };
   });
 }
@@ -15869,6 +15917,11 @@ function balancePPTeams(
     (a, b) => b.rankValue - a.rankValue
   );
 
+  const sum = team => team.reduce(
+    (n, p) => n + p.rankValue,
+    0
+  );
+
   if (
     TEST_MODE &&
     players.length !== 10 &&
@@ -15878,31 +15931,34 @@ function balancePPTeams(
     const attackers = [];
     const defenders = [];
 
-    let sumA = 0;
-    let sumB = 0;
-
-    for (const player of players) {
-      if (sumA <= sumB) {
-        attackers.push(player);
-        sumA += player.rankValue;
-      } else {
-        defenders.push(player);
-        sumB += player.rankValue;
-      }
+    for (const p of players) {
+      (
+        sum(attackers) <= sum(defenders)
+          ? attackers
+          : defenders
+      ).push(p);
     }
 
-    return { attackers, defenders };
+    return {
+      attackers,
+      defenders,
+      diff: Math.abs(
+        sum(attackers) - sum(defenders)
+      )
+    };
   }
 
   if (
     players.length !== 10 ||
     new Set(players.map(p => p.id)).size !== 10
   ) {
-    throw new Error('Dix joueurs distincts sont nécessaires.');
+    throw new Error(
+      'Dix joueurs distincts sont nécessaires.'
+    );
   }
 
   const old = new Set(previous);
-  let best = null;
+  const candidates = [];
 
   for (let mask = 0; mask < 1024; mask++) {
 
@@ -15916,16 +15972,15 @@ function balancePPTeams(
       attackers.map(p => p.id)
     );
 
-    // Exclure les anciennes équipes et leur inversion.
+    // Exclure les équipes précédentes et leur inversion.
     if (
-      old.size &&
-      (
+      old.size && (
         attackers.every(p => old.has(p.id)) ||
         attackers.every(p => !old.has(p.id))
       )
     ) continue;
 
-    // Garder les deux membres du duo ensemble.
+    // Respecter les duos sélectionnés manuellement.
     if (
       duo.length === 2 &&
       ids.has(duo[0]) !== ids.has(duo[1])
@@ -15935,25 +15990,92 @@ function balancePPTeams(
       p => !ids.has(p.id)
     );
 
-    const sum = team => team.reduce(
-      (n, p) => n + p.rankValue,
-      0
-    );
-
     const diff = Math.abs(
       sum(attackers) - sum(defenders)
     );
 
-    if (!best || diff < best.diff) {
-      best = { attackers, defenders, diff };
+    let equalTop10 = 0;
+    let equalRR = 0;
+    let rivalry = 0;
+
+    // Évaluer les rivalités entre les deux équipes.
+    for (const a of attackers) {
+      for (const b of defenders) {
+
+        if (a.rr == null || b.rr == null) continue;
+
+        const gap = Math.abs(a.rr - b.rr);
+
+        const top10 =
+          a.position <= 10 &&
+          b.position <= 10;
+
+        // Priorité aux joueurs à égalité.
+        if (gap === 0) {
+          equalRR++;
+
+          if (top10) {
+            equalTop10++;
+          }
+        }
+
+        // Plus les RR sont proches,
+        // plus la confrontation est intéressante.
+        if (gap <= PP_RIVALRY_MAX_GAP) {
+          rivalry += (
+            PP_RIVALRY_MAX_GAP + 1 - gap
+          ) * (top10 ? 2 : 1);
+        }
+      }
     }
+
+    candidates.push({
+      attackers,
+      defenders,
+      diff,
+      equalTop10,
+      equalRR,
+      rivalry
+    });
   }
 
-  if (!best) {
-    throw new Error('Aucun nouvel équilibrage possible.');
+  if (!candidates.length) {
+    throw new Error(
+      'Aucun nouvel équilibrage possible.'
+    );
   }
 
-  return best;
+  // Déterminer le meilleur équilibre des ranks.
+  const bestDiff = Math.min(
+    ...candidates.map(c => c.diff)
+  );
+
+  // Ne retenir que les compositions suffisamment équilibrées.
+  const eligible = candidates
+    .filter(c =>
+      c.diff <= bestDiff + PP_RANK_TOLERANCE
+    )
+    .sort((a, b) =>
+      b.equalTop10 - a.equalTop10 ||
+      b.equalRR - a.equalRR ||
+      b.rivalry - a.rivalry ||
+      a.diff - b.diff
+    );
+
+  const best = eligible[0];
+
+  // Varier les équipes lorsque plusieurs
+  // compositions sont strictement équivalentes.
+  const ties = eligible.filter(c =>
+    c.equalTop10 === best.equalTop10 &&
+    c.equalRR === best.equalRR &&
+    c.rivalry === best.rivalry &&
+    c.diff === best.diff
+  );
+
+  return ties[
+    Math.floor(Math.random() * ties.length)
+  ];
 }
 
 function canRebalancePP(game) {
@@ -16009,7 +16131,7 @@ async function rebalancePP(interaction, game, duo) {
   }
 
   const balanced = balancePPTeams(
-    getPPBalancePlayers(guild, playerIds),
+    await getPPBalancePlayers(guild, playerIds),
     {
       previous: oldA.map(p => p.id),
       duo
@@ -21890,17 +22012,36 @@ if (
 
 
 
-          const registrationMsg = await interaction.channel.messages.fetch(game.messageId || game.id).catch(() => null);
-          if (registrationMsg?.deletable) {
-            registrationMsg.delete().catch(() => {});
-          }
+await interaction.deferReply({
+  flags: MessageFlags.Ephemeral
+});
 
-          const sortedPlayers = getPPBalancePlayers(
-            interaction.guild,
-            game.players
-          );
+const sortedPlayers = await getPPBalancePlayers(
+  interaction.guild,
+  game.players
+);
 
-          const balanced = balancePPTeams(sortedPlayers);
+const balanced = balancePPTeams(sortedPlayers);
+
+if (
+  game.players.some(id =>
+    interaction.guild.members.cache.get(id)
+      ?.voice.channelId !== game.waitingVC
+  )
+) {
+  return simpleEditReply(
+    interaction,
+    'Un joueur a quitté le vocal de préparation. Relance le lancement.'
+  );
+}
+
+const registrationMsg = await interaction.channel.messages
+  .fetch(game.messageId || game.id)
+  .catch(() => null);
+
+if (registrationMsg?.deletable) {
+  registrationMsg.delete().catch(() => {});
+}
           if (
   !TEST_MODE &&
   (balanced.attackers.length !== 5 || balanced.defenders.length !== 5)
