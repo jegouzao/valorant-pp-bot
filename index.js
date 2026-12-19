@@ -916,6 +916,7 @@ function queueMemberJoin(member, handler) {
 }
 
 const autoCreateLocks = new Map();
+const bpmVoiceCreatingIds = new Set();
 
 const bpmVoiceIds = new Set();
 const bpmVoiceQueues = new Map();
@@ -1153,7 +1154,8 @@ async function syncBpmVoice(channel) {
   if (
     !channel ||
     channel.type !== ChannelType.GuildVoice ||
-    !bpmVoiceIds.has(channel.id)
+    !bpmVoiceIds.has(channel.id) ||
+    bpmVoiceCreatingIds.has(channel.id)
   ) return;
 
   return bpmVoiceTask(channel.id, async () => {
@@ -1161,7 +1163,7 @@ async function syncBpmVoice(channel) {
       channel.id
     );
 
-    if (!current) return;
+    if (!current || bpmVoiceCreatingIds.has(current.id)) return;
 
     let data = await getConfigValue(
       bpmVoiceKey(current),
@@ -22922,6 +22924,7 @@ return simpleEditReply(
 
 client.on('voiceStateUpdate', async (oldState, newState) => {
   const guild = newState.guild || oldState.guild;
+  const enteredChannelId = newState.channelId;
 if (
   oldState.channelId !== newState.channelId &&
   (
@@ -23117,90 +23120,116 @@ const forbidden =
     }
   }
 
-  if (oldState.channelId !== newState.channelId) {
+  if (oldState.channelId !== enteredChannelId) {
     const member = newState.member;
 
     const temporaryVoiceKey =
       `temporaryVoiceChannels_${guild.id}`;
 
     if (
-      newState.channelId === AUTO_CREATE_VC_ID &&
-      member
+      enteredChannelId === AUTO_CREATE_VC_ID &&
+      member &&
+      member.voice.channelId === AUTO_CREATE_VC_ID
     ) {
       if (
         member.user.bot ||
         !member.roles.cache.has(ROLE_VERIFIE)
       ) {
-        await member.voice.disconnect()
-          .catch(console.error);
+        await member.voice.disconnect(
+          'Accès vocal non autorisé'
+        ).catch(console.error);
 
-      } else if (!autoCreateLocks.has(member.id)) {
+      } else if (autoCreateLocks.has(member.id)) {
+        console.warn(
+          '[VOCAUX] Retour rapide ignoré :',
+          member.id
+        );
 
+      } else {
         autoCreateLocks.set(member.id, true);
 
         let channel;
+        let moveRequested = false;
 
         try {
+          const data = {
+            ownerId: member.id,
+            locked: false,
+            hidden: false,
+            invited: [],
+            blocked: [],
+            messageId: null
+          };
+
+          channel = await guild.channels.create({
+            name: member.displayName,
+            type: ChannelType.GuildVoice,
+            parent: null,
+            permissionOverwrites:
+              bpmVoiceOverwrites(guild, data)
+          });
+
+          bpmVoiceCreatingIds.add(channel.id);
+
+          await Config.updateOne(
+            { key: temporaryVoiceKey },
+            { $addToSet: { value: channel.id } },
+            { upsert: true }
+          );
+
+          await setConfigValue(
+            bpmVoiceKey(channel),
+            data
+          );
+
+          bpmVoiceIds.add(channel.id);
+
           if (
             member.voice.channelId === AUTO_CREATE_VC_ID
           ) {
+            moveRequested = true;
 
-            const data = {
-              ownerId: member.id,
-              locked: false,
-              hidden: false,
-              invited: [],
-              blocked: [],
-              messageId: null
-            };
-
-            channel = await guild.channels.create({
-              name: member.displayName,
-              type: ChannelType.GuildVoice,
-              parent: null,
-              permissionOverwrites:
-                bpmVoiceOverwrites(guild, data)
-            });
-
-            await Config.updateOne(
-              { key: temporaryVoiceKey },
-              { $addToSet: { value: channel.id } },
-              { upsert: true }
+            await member.voice.setChannel(
+              channel,
+              'BPM — création du vocal personnel'
             );
 
-            await setConfigValue(
-              bpmVoiceKey(channel),
-              data
-            );
+            // Attendre la confirmation de Discord.
+            for (let attempt = 0; attempt < 30; attempt++) {
+              if (
+                member.voice.channelId === channel.id
+              ) break;
 
-            bpmVoiceIds.add(channel.id);
-
-            const createVC = guild.channels.cache.get(
-              AUTO_CREATE_VC_ID
-            );
-
-            if (createVC) {
-              await channel.setPosition(
-                createVC.rawPosition + 1
+              await new Promise(resolve =>
+                setTimeout(resolve, 100)
               );
             }
 
-            if (
-              member.voice.channelId === AUTO_CREATE_VC_ID
-            ) {
-              await member.voice.setChannel(channel);
-
-              // Le changement d'état vocal publiera le panneau.
-
-            } else {
-              await channel.delete();
-              await forgetBpmVoice(channel);
-            }
+            console.log('[VOCAUX] Transfert', {
+              membre: member.id,
+              destination: channel.id,
+              vocalActuel: member.voice.channelId
+            });
           }
+
+          const createVC = guild.channels.cache.get(
+            AUTO_CREATE_VC_ID
+          );
+
+          if (createVC) {
+            await channel.setPosition(
+              createVC.rawPosition + 1
+            ).catch(console.error);
+          }
+
         } catch (error) {
           console.error('[VOCAUX] Création :', error);
 
-          if (channel && !channel.members.size) {
+          if (
+            channel &&
+            !moveRequested &&
+            !channel.members.size
+          ) {
             try {
               await channel.delete();
               await forgetBpmVoice(channel);
@@ -23211,8 +23240,30 @@ const forbidden =
               );
             }
           }
+
         } finally {
-          autoCreateLocks.delete(member.id);
+          if (channel) {
+            const createdId = channel.id;
+
+            setTimeout(() => {
+              bpmVoiceCreatingIds.delete(createdId);
+
+              const current =
+                guild.channels.cache.get(createdId);
+
+              if (
+                current &&
+                bpmVoiceIds.has(createdId)
+              ) {
+                syncBpmVoice(current)
+                  .catch(console.error);
+              }
+            }, 2000).unref();
+          }
+
+          setTimeout(() => {
+            autoCreateLocks.delete(member.id);
+          }, 5000).unref();
         }
       }
     }
