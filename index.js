@@ -1532,6 +1532,72 @@ const ppCreationLocks = new Set();
 const PP_REPING_COOLDOWN = 5 * 60 * 1000;
 const ppRepingCooldowns = new Map();
 
+async function cleanupPPReping(
+  guild,
+  game,
+  newMessageId = null
+) {
+  const key =
+    `ppRepingMessages_${guild.id}_${game.id}`;
+
+  const stored = await getConfigValue(key, []);
+
+  const ids = [...new Set([
+    ...(Array.isArray(stored) ? stored : []),
+    ...(newMessageId ? [newMessageId] : [])
+  ])];
+
+  if (!ids.length) return;
+
+  await setConfigValue(key, ids);
+
+  const channel =
+    guild.channels.cache.get(game.channelId) ||
+    await guild.channels.fetch(game.channelId);
+
+  if (!channel?.isTextBased()) return;
+
+  const pending = [];
+
+  for (const id of ids) {
+    if (id === newMessageId) {
+      pending.push(id);
+      continue;
+    }
+
+    try {
+      const message = await channel.messages.fetch(id);
+
+      if (
+        message.author.id === client.user.id &&
+        message.reference?.messageId ===
+          (game.messageId || game.id) &&
+        message.content.startsWith(
+          `-# <@&${ROLE_NOTIF_PP}>`
+        )
+      ) {
+        await message.delete();
+      }
+
+    } catch (error) {
+      if (Number(error.code) !== 10008) {
+        pending.push(id);
+
+        console.error(
+          '[PP] Nettoyage Reping :',
+          error
+        );
+      }
+    }
+  }
+
+  if (pending.length) {
+    await setConfigValue(key, pending);
+  } else {
+    await Config.deleteOne({ key });
+  }
+}
+
 const ppWaitingQueues = new Map();
 const ppDispatchLocks = new Map();
 const ppWaitingEvents = new Map();
@@ -21848,6 +21914,7 @@ if (interaction.isButton()) {
   const previous = ppRepingCooldowns.get(guildId);
 
   ppRepingCooldowns.set(guildId, now);
+  gameLocks[game.id] = true;
 
   let sent = false;
 
@@ -21863,8 +21930,7 @@ if (interaction.isButton()) {
       game.manageMessageId ||
       game.attackers?.length ||
       game.defenders?.length ||
-      gameLocks[game.id] ||
-      !remaining
+!remaining
     ) {
       return simpleEditReply(
         interaction,
@@ -21872,7 +21938,7 @@ if (interaction.isButton()) {
       );
     }
 
-    await interaction.message.reply({
+    const repingMessage = await interaction.message.reply({
       content:
         `-# <@&${ROLE_NOTIF_PP}> · **${remaining}** place${remaining > 1 ? 's' : ''} restante${remaining > 1 ? 's' : ''} — Rejoins <#${SERVER.WAITING_ROOM_ID}>`,
 
@@ -21884,6 +21950,12 @@ if (interaction.isButton()) {
     });
 
     sent = true;
+
+await cleanupPPReping(
+  interaction.guild,
+  game,
+  repingMessage.id
+).catch(console.error);
 
     return simpleEditReply(
       interaction,
@@ -21903,7 +21975,12 @@ if (interaction.isButton()) {
     throw error;
 
   } finally {
-    if (!sent) {
+  delete gameLocks[game.id];
+
+  dispatchPPWaitingQueue(interaction.guild)
+    .catch(console.error);
+
+  if (!sent) {
       if (previous === undefined) {
         ppRepingCooldowns.delete(guildId);
       } else {
@@ -22065,8 +22142,13 @@ for (const id of toDelete) {
             registrationMsg.delete().catch(() => {});
           }
 
-          gamesData.games = gamesData.games.filter(g => g.id !== game.id);
-         await deleteGame(game.id);
+       await cleanupPPReping(
+  interaction.guild,
+  game
+).catch(console.error);
+
+gamesData.games = gamesData.games.filter(g => g.id !== game.id);
+await deleteGame(game.id);
 
           try {
   if (!interaction.replied && !interaction.deferred) {
@@ -22512,6 +22594,11 @@ const inGameMsg = await interaction.channel.send({
 
 game.manageMessageId = inGameMsg.id;
 await saveGame(game);
+
+await cleanupPPReping(
+  interaction.guild,
+  game
+).catch(console.error);
 await simpleEditReply(
   interaction,
   '✅ Partie lancée'
