@@ -499,6 +499,11 @@ const row = new ActionRowBuilder().addComponents(
     .setStyle(ButtonStyle.Secondary),
 
   new ButtonBuilder()
+    .setCustomId('pp_reping')
+    .setLabel('Reping')
+    .setStyle(ButtonStyle.Secondary),
+
+  new ButtonBuilder()
     .setCustomId('cancel_registration')
     .setLabel('Annuler la partie')
     .setStyle(ButtonStyle.Secondary)
@@ -1523,6 +1528,9 @@ async function sortValorantVoiceChannels(guild) {
   );
 }
 const ppCreationLocks = new Set();
+
+const PP_REPING_COOLDOWN = 5 * 60 * 1000;
+const ppRepingCooldowns = new Map();
 
 const ppWaitingQueues = new Map();
 const ppDispatchLocks = new Map();
@@ -21176,6 +21184,7 @@ if (interaction.isButton()) {
 
   const gameButtons = [
     'join_game',
+    'pp_reping',
     'change_map',
     'start',
     'cancel_registration',
@@ -21193,13 +21202,13 @@ if (interaction.isButton()) {
 }
 
   const ownerOnlyButtons = [
+    'pp_reping',
     'start',
     'cancel_registration',
     'attack_win',
     'defense_win',
     'cancel_game'
   ];
-
   if (
   ownerOnlyButtons.includes(interaction.customId) &&
   !canManageThisGame
@@ -21563,6 +21572,11 @@ const row = new ActionRowBuilder().addComponents(
     .setStyle(ButtonStyle.Secondary),
 
   new ButtonBuilder()
+    .setCustomId('pp_reping')
+    .setLabel('Reping')
+    .setStyle(ButtonStyle.Secondary),
+
+  new ButtonBuilder()
     .setCustomId('cancel_registration')
     .setLabel('Annuler la partie')
     .setStyle(ButtonStyle.Secondary)
@@ -21754,6 +21768,150 @@ await updatePPSpectators(
 if (interaction.isButton()) {
       switch (interaction.customId) {
 
+        case 'pp_reping': {
+  if (
+    game.manageMessageId ||
+    game.attackers?.length ||
+    game.defenders?.length ||
+    gameLocks[game.id]
+  ) {
+    return simpleReply(
+      interaction,
+      'Le matchmaking n’est plus disponible.'
+    );
+  }
+
+  const getRemaining = () => {
+    const prep = interaction.guild.channels.cache.get(
+      game.waitingVC
+    );
+
+    if (!prep) return 0;
+
+    return Math.max(
+      0,
+      10 - Math.max(
+        game.players?.length || 0,
+        prep.members.size
+      )
+    );
+  };
+
+  if (getRemaining() === 0) {
+    return simpleReply(
+      interaction,
+      'La partie est déjà complète.'
+    );
+  }
+
+  const role = interaction.guild.roles.cache.get(
+    ROLE_NOTIF_PP
+  );
+
+  const botPermissions = interaction.channel.permissionsFor(
+    interaction.guild.members.me
+  );
+
+  if (
+    !role ||
+    (
+      !role.mentionable &&
+      !botPermissions?.has(
+        PermissionFlagsBits.MentionEveryone
+      )
+    )
+  ) {
+    return simpleReply(
+      interaction,
+      'Boombot ne peut pas mentionner le rôle de notification.'
+    );
+  }
+
+  const guildId = interaction.guildId;
+  const now = Date.now();
+
+  const lastPing = Math.max(
+    interaction.message.createdTimestamp,
+    ppRepingCooldowns.get(guildId) || 0
+  );
+
+  const retryAt = lastPing + PP_REPING_COOLDOWN;
+
+  if (now < retryAt) {
+    return simpleReply(
+      interaction,
+      'Tu pourras relancer les notifications <t:' +
+        Math.ceil(retryAt / 1000) + ':R>.'
+    );
+  }
+
+  const previous = ppRepingCooldowns.get(guildId);
+
+  ppRepingCooldowns.set(guildId, now);
+
+  let sent = false;
+
+  try {
+    await interaction.deferReply({
+      flags: MessageFlags.Ephemeral
+    });
+
+    const remaining = getRemaining();
+
+    if (
+      !gamesData.games.includes(game) ||
+      game.manageMessageId ||
+      game.attackers?.length ||
+      game.defenders?.length ||
+      gameLocks[game.id] ||
+      !remaining
+    ) {
+      return simpleEditReply(
+        interaction,
+        'La partie n’est plus disponible ou est complète.'
+      );
+    }
+
+    await interaction.message.reply({
+      content:
+        `-# <@&${ROLE_NOTIF_PP}> · **${remaining}** place${remaining > 1 ? 's' : ''} restante${remaining > 1 ? 's' : ''} — Rejoins <#${SERVER.WAITING_ROOM_ID}>`,
+
+      allowedMentions: {
+        parse: [],
+        roles: [ROLE_NOTIF_PP],
+        repliedUser: false
+      }
+    });
+
+    sent = true;
+
+    return simpleEditReply(
+      interaction,
+      'Notifications PP renvoyées.'
+    );
+
+  } catch (error) {
+    console.error('[PP] Reping :', error);
+
+    if (interaction.deferred) {
+      return simpleEditReply(
+        interaction,
+        'Impossible de renvoyer les notifications.'
+      );
+    }
+
+    throw error;
+
+  } finally {
+    if (!sent) {
+      if (previous === undefined) {
+        ppRepingCooldowns.delete(guildId);
+      } else {
+        ppRepingCooldowns.set(guildId, previous);
+      }
+    }
+  }
+}
         
 case 'join_game': {
   if (!isEligiblePPMember(interaction.member)) {
