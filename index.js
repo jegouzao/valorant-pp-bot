@@ -495,7 +495,7 @@ const row = new ActionRowBuilder().addComponents(
 
   new ButtonBuilder()
     .setCustomId('start')
-    .setLabel('Lancer l\'équilibrage intelligent')
+    .setLabel('Lancer l\'équilibrage IA')
     .setStyle(ButtonStyle.Secondary),
 
   new ButtonBuilder()
