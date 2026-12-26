@@ -38,11 +38,40 @@ async function initMongo() {
   await connectDatabase();
 }
 const http = require('http');
+const { createDotWidgetService } = require('./dot-widgets');
+const dotWidgetService = createDotWidgetService({
+  Config,
+  findProfile: async (guildId, username) => {
+    const rows = await LetterboxdProfile.find({ guildId, username }).limit(2).lean();
+    return rows.length === 1 ? rows[0] : null;
+  },
+  findTracking: key => LetterboxdWatchlistTracking.findOne(key).lean(),
+  getWatched: (username, options) => {
+    if (letterboxdWatchedPending.has(username)) throw new Error('Synchronisation déjà en cours');
+    return getLetterboxdWatchedFilms(username, options);
+  },
+  getWatchlist: getLetterboxdWatchlist,
+  getTop500: getLetterboxdTop500,
+  getDetails: film => getLetterboxdMovieDetails(film, { strictIdentity: true }),
+  syncTracking: syncLetterboxdWatchlistTracking
+});
 const PORT = process.env.PORT || 3000;
 http.createServer((req, res) => {
   if (req.url === '/health') {
     res.writeHead(200, { 'Content-Type': 'text/plain' });
     return res.end('OK');
+  }
+
+  if (req.url === '/dot-widgets' || req.url === '/dot-widgets/film' || req.url.startsWith('/dot-widgets/film?')) {
+    void dotWidgetService.handle(req, res).catch(() => {
+      if (!res.headersSent) {
+        res.writeHead(503, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });
+        res.end('Unavailable');
+      } else {
+        res.destroy();
+      }
+    });
+    return;
   }
 
   res.writeHead(200, { 'Content-Type': 'text/plain' });
@@ -4955,7 +4984,7 @@ async function getLetterboxdRssFilms(username) {
 
 async function getLetterboxdWatchedFilms(
   username,
-  { allowStale = false } = {}
+  { allowStale = false, conservative = false } = {}
 ) {
   const pseudo = username.trim().toLowerCase();
 
@@ -4980,6 +5009,13 @@ async function getLetterboxdWatchedFilms(
 
           if (!films.length && saved?.films?.length) {
             throw new Error('Liste vide inattendue');
+          }
+
+          if (conservative && Array.isArray(saved?.films)) {
+            const freshSlugs = new Set(films.map(film => film.slug));
+            if (saved.films.some(film => !freshSlugs.has(film.slug))) {
+              throw new Error('Liste visionnée potentiellement partielle');
+            }
           }
 
           const snapshot = {
@@ -5180,7 +5216,8 @@ async function syncLetterboxdWatchlistTracking(
   profile,
   watchedSlugs,
   watchlistFilms,
-  partialSync = false
+  partialSync = false,
+  strictFull = false
 ) {
   const key = {
     guildId: profile.guildId,
@@ -5218,6 +5255,13 @@ async function syncLetterboxdWatchlistTracking(
     const currentWatchlist = new Set(
       watchlistFilms.map(film => film.slug)
     );
+
+    if (strictFull && (
+      (!partialSync && [...pending].some(slug => !currentWatchlist.has(slug) && !watchedSlugs.has(slug))) ||
+      [...completed].some(slug => !watchedSlugs.has(slug))
+    )) {
+      throw new Error('Synchronisation widget potentiellement partielle');
+    }
 
     // Films précédemment suivis et désormais visionnés.
     for (const slug of pending) {
@@ -5723,8 +5767,8 @@ function buildLetterboxdUsernameModal() {
     );
 }
 
-async function getLetterboxdMovieDetails(film) {
-    if (film.tmdbId) {
+async function getLetterboxdMovieDetails(film, { strictIdentity = false } = {}) {
+    if (film.tmdbId && !strictIdentity) {
     return tmdbRequest(`/movie/${film.tmdbId}`, {
       language: LETTERBOXD_CONFIG.language,
       append_to_response: 'credits,videos,watch/providers',
@@ -5733,30 +5777,53 @@ async function getLetterboxdMovieDetails(film) {
   }
   const yearMatch = film.title.match(/\((\d{4})\)\s*$/);
 
-  const year = yearMatch ? yearMatch[1] : null;
-
   const title = film.title
     .replace(/\s*\(\d{4}\)\s*$/, '')
     .trim();
 
+  // The strict widget path may disambiguate a Letterboxd duplicate slug such as
+  // a film title with a release year suffix; avoid treating a year in a title as metadata.
+  const slugYear = strictIdentity && typeof film.slug === 'string'
+    ? film.slug.match(/-(\d{4})$/)?.[1] : null;
+  const derivedYear = slugYear && Number(slugYear) >= 1880 &&
+    Number(slugYear) <= new Date().getFullYear() + 2 && !title.endsWith(slugYear)
+      ? slugYear : null;
+  const year = yearMatch ? yearMatch[1] : derivedYear;
+
   const results = await tmdbRequest('/search/movie', {
     query: title,
     year: year || undefined,
-    language: LETTERBOXD_CONFIG.language,
+    language: strictIdentity ? 'en-US' : LETTERBOXD_CONFIG.language,
     include_adult: false
   });
 
-  const movie = results.results?.[0];
+  let movie = results.results?.[0];
+  if (strictIdentity) {
+    const normalize = value => String(value || '').normalize('NFKD').replace(/\p{M}/gu, '').toLowerCase().replace(/[\p{P}\p{S}\s]/gu, '');
+    const expected = normalize(title);
+    const candidates = [...new Map((Array.isArray(results.results) ? results.results : [])
+      .filter(candidate => Number.isSafeInteger(candidate?.id) && candidate.id > 0 && candidate.adult !== true)
+      .filter(candidate => [candidate.title, candidate.original_title].some(name => normalize(name) === expected))
+      .filter(candidate => !year || candidate.release_date?.slice(0,4) === year)
+      .map(candidate => [candidate.id,candidate])).values()];
+    if (candidates.length !== 1) throw new Error('Correspondance TMDB non certaine');
+    movie = candidates[0];
+  }
 
   if (!movie) {
     throw new Error(`Film introuvable sur TMDB : ${title}`);
   }
 
-  return tmdbRequest(`/movie/${movie.id}`, {
+  const details = await tmdbRequest(`/movie/${movie.id}`, {
     language: LETTERBOXD_CONFIG.language,
     append_to_response: 'credits,videos,watch/providers',
     include_video_language: 'fr,en'
   });
+  if (strictIdentity && (details?.id !== movie.id || details.adult === true ||
+      (year && details.release_date?.slice(0,4) !== year))) {
+    throw new Error('Correspondance TMDB non certaine');
+  }
+  return details;
 }
 // ============================================================
 // LETTERBOXD — BANDEAU DE DISTRIBUTION
@@ -13331,6 +13398,7 @@ client.once(Events.ClientReady, async () => {
   try {
   
 await initMongo();
+dotWidgetService.start();
 
 try {
   await restoreBpmVoicePanels(guild);
