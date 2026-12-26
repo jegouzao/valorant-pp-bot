@@ -293,6 +293,28 @@ function widgetScope(env) {
   return {username,guildId,prefix:'dotWidgetSnapshot_'+guildId+'_'+username+'_',
     leaseKey:'dotWidgetRefreshLease_'+guildId+'_'+username};
 }
+// Observe the raw Discord dispatch rather than the cache-dependent GuildMemberRemove event.
+// No user ID or member payload is retained. The gateway's per-shard sequence is monotonic
+// within a session; READY starts a new session, RESUMED preserves it.
+function createDiscordMembershipObserver({guildId,isReady,record,now=Date.now,onError=()=>{}}) {
+  const lastSequence=new Map();
+  return (packet,shardId) => {
+    if (!packet || packet.op!==0 || !Number.isSafeInteger(shardId)) return false;
+    if (packet.t==='READY') { lastSequence.delete(shardId); return false; }
+    const kind=packet.t==='GUILD_MEMBER_ADD'?'join':packet.t==='GUILD_MEMBER_REMOVE'?'departure':null;
+    if (!kind || typeof guildId!=='string' || packet.d?.guild_id!==guildId || !Number.isSafeInteger(packet.s) || packet.s<0) return false;
+    const previous=lastSequence.get(shardId);
+    if(previous!==undefined && packet.s<=previous)return false;
+    lastSequence.set(shardId,packet.s);
+    // Events replayed during unavailable/reconnecting states have an uncertain calendar day.
+    // The existing coverage guard marks the day incomplete. Do not assign them to today.
+    if (!isReady()) return false;
+    try { Promise.resolve(record(guildId,kind,now())).catch(onError); }
+    catch { onError(); return false; }
+    return true;
+  };
+}
+
 function createDotWidgetService(deps, env = process.env) {
   const readToken = env.DOT_WIDGET_READ_TOKEN, writeToken = env.DOT_WIDGET_WRITE_TOKEN;
   const scope=widgetScope(env);
@@ -446,5 +468,6 @@ function createDotWidgetService(deps, env = process.env) {
   function stop() { discordCoverageSince=null; ready=false; if (timer)clearInterval(timer); if(initial)clearTimeout(initial); timer=initial=null; }
   return {enabled, handle, start, stop, refresh, recordDiscordEvent, noteDiscordGap, noteDiscordReady, discordLiveSnapshot};
 }
-module.exports = {createDotWidgetService, validateDotPayload, refreshLetterboxd, widgetScope, parseAccountLabels, parisDay, providerFamily};
+module.exports = {createDotWidgetService, validateDotPayload, refreshLetterboxd, widgetScope, parseAccountLabels, parisDay, providerFamily, createDiscordMembershipObserver};
+
 

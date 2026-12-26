@@ -38,7 +38,7 @@ async function initMongo() {
   await connectDatabase();
 }
 const http = require('http');
-const { createDotWidgetService } = require('./dot-widgets');
+const { createDotWidgetService, createDiscordMembershipObserver } = require('./dot-widgets');
 const dotWidgetService = createDotWidgetService({
   Config,
   findProfile: async (guildId, username) => {
@@ -2324,6 +2324,15 @@ const client = new Client({
     Partials.Channel
   ]
 });
+
+// Observe membership dispatches before discord.js can discard an uncached departing member.
+const observeWidgetMembership = createDiscordMembershipObserver({
+  guildId: process.env.DOT_WIDGET_GUILD_ID,
+  isReady: () => client.isReady(),
+  record: (guildId, kind, timestamp) => dotWidgetService.recordDiscordEvent(guildId, kind, timestamp),
+  onError: () => dotWidgetService.noteDiscordGap()
+});
+client.on(Events.Raw, observeWidgetMembership);
 
 // A disconnection/unavailable guild breaks certainty of today's event coverage.
 client.on('shardDisconnect', () => dotWidgetService.noteDiscordGap());
@@ -23921,7 +23930,6 @@ client.on('guildMemberAdd', async member => {
   }, 10 * 60 * 1000).unref();
 
   console.log(`Nouveau membre détecté : ${member.displayName}`);
-  void dotWidgetService.recordDiscordEvent(member.guild.id, 'join');
 
   try {
     await queueMemberJoin(member, processMemberJoin);
@@ -24086,7 +24094,6 @@ client.on('guildMemberRemove', async member => {
     console.log(
       `👋 Départ détecté : ${member.user.tag} (${member.id})`
     );
-    void dotWidgetService.recordDiscordEvent(member.guild.id, 'departure');
 
     // Petit délai pour laisser les Audit Logs Discord se mettre à jour
     await new Promise(resolve => setTimeout(resolve, 1000));
