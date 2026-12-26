@@ -284,6 +284,24 @@ function safePoster(path) {
   return typeof path === 'string' && /^\/[A-Za-z0-9._-]{1,160}\.(?:jpg|jpeg|png|webp)$/i.test(path)
     ? 'https://image.tmdb.org/t/p/w342'+path : null;
 }
+function safePortrait(path) {
+  return typeof path === 'string' && /^\/[A-Za-z0-9._-]{1,160}\.(?:jpg|jpeg|png|webp)$(?![\s\S])/i.test(path)
+    ? 'https://image.tmdb.org/t/p/w185'+path : null;
+}
+function normalizeCastProfiles(items) {
+  if (!Array.isArray(items)) return [];
+  const billingOrder=item=>Number.isSafeInteger(item?.order)&&item.order>=0?item.order:Number.MAX_SAFE_INTEGER;
+  const profiles=[], names=new Set();
+  for (const item of [...items].sort((a,b)=>billingOrder(a)-billingOrder(b))) {
+    const name=boundedText(item?.name,80).replace(/\s+/gu,' ');
+    const key=name.normalize('NFKC').toLowerCase();
+    if (!name || names.has(key)) continue;
+    names.add(key);
+    profiles.push({name,portraitUrl:safePortrait(item?.profile_path)});
+    if (profiles.length===5) break;
+  }
+  return profiles;
+}
 function safeProviderUrl(value) {
   try {
     const u=new URL(value);
@@ -310,6 +328,7 @@ function normalizeMovie(slug, movie) {
   const directors=listNames(movie.credits?.crew,3,x=>x?.job==='Director');
   const genres=listNames(movie.genres,5);
   const cast=listNames(movie.credits?.cast,5);
+  const castProfiles=normalizeCastProfiles(movie.credits?.cast);
   const providersData=movie['watch/providers']?.results?.FR;
   const types=[['flatrate','Abonnement'],['free','Gratuit'],['ads','Gratuit avec publicité']];
   const providers=[], unique=new Set(), uniqueIds=new Set();
@@ -329,8 +348,8 @@ function normalizeMovie(slug, movie) {
   }
   return {slug,title:boundedText(movie.title,200),year:/^\d{4}-\d{2}-\d{2}$/.test(movie.release_date||'')?Number(movie.release_date.slice(0,4)):null,
     runtime:Number.isSafeInteger(movie.runtime)&&movie.runtime>0&&movie.runtime<3000?movie.runtime:null,
-    director:directors.join(', '),directors,synopsis:boundedText(movie.overview,1200),posterUrl:safePoster(movie.poster_path),
-    genres,cast,providers,providersUrl:safeProviderUrl(providersData?.link),attribution:'TMDB · disponibilités JustWatch (France)',language:'fr-FR'};
+    director:directors.join(', '),directors,synopsis:boundedText(movie.overview,4000),posterUrl:safePoster(movie.poster_path),
+    genres,cast,castProfiles,providers,providersUrl:safeProviderUrl(providersData?.link),attribution:'TMDB · disponibilités JustWatch (France)',language:'fr-FR'};
 }
 function filmRoute(url) { return url==='/dot-widgets/film' || url.startsWith('/dot-widgets/film?'); }
 function filmSlug(url) {
