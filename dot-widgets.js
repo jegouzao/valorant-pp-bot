@@ -145,7 +145,7 @@ function validateParcels(value,now=Date.now()) {
   const destinations=['home','relay','unknown'];
   const states=['preparing','transit','france','out_for_delivery','ready_for_pickup','delivered','verify'];
   const parcels=array(value.parcels,40).map(p=>{
-    shape(p,['title','carrier','state','stage','mode','destination','observedAt']);
+    shape(p,['title','carrier','state','stage','mode','destination','observedAt'],['pickupUntil']);
     const title=string(p.title,64);
     if(!carriers.includes(p.carrier)||!modes.includes(p.mode)||!destinations.includes(p.destination)||!states.includes(p.state))bad();
     if(!Number.isInteger(p.stage)||p.stage<0||p.stage>4)bad();
@@ -154,7 +154,14 @@ function validateParcels(value,now=Date.now()) {
     if(p.state==='ready_for_pickup'&&p.destination!=='relay')bad();
     const observedAt=timestamp(p.observedAt,now);
     if(observedAt>checkedAt)bad();
-    return {title,carrier:p.carrier,state:p.state,stage:p.stage,mode:p.mode,destination:p.destination,observedAt};
+    const result={title,carrier:p.carrier,state:p.state,stage:p.stage,mode:p.mode,destination:p.destination,observedAt};
+    if(Object.hasOwn(p,'pickupUntil')){
+      if(p.state!=='ready_for_pickup')bad();
+      const pickupUntil=financeDate(p.pickupUntil);
+      if(pickupUntil.startsWith('0000-'))bad();
+      result.pickupUntil=pickupUntil;
+    }
+    return result;
   });
   return {checkedAt,partial:value.partial,parcels};
 }
