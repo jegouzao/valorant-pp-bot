@@ -72,7 +72,7 @@ http.createServer((req, res) => {
     return res.end('OK');
   }
 
-  if (req.url === '/dot-widgets' || req.url === '/dot-widgets/film' || req.url.startsWith('/dot-widgets/film?')) {
+  if (req.url === '/dot-widgets/finances' || req.url === '/dot-widgets' || req.url === '/dot-widgets/film' || req.url.startsWith('/dot-widgets/film?')) {
     void dotWidgetService.handle(req, res).catch(() => {
       if (!res.headersSent) {
         res.writeHead(503, { 'Content-Type': 'text/plain', 'Cache-Control': 'no-store' });

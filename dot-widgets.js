@@ -1,6 +1,6 @@
 'use strict';
 // A separate, token-protected iPhone widget endpoint. No unauthenticated data.
-const { createHash, timingSafeEqual } = require('node:crypto');
+const { createHash, createHmac, timingSafeEqual } = require('node:crypto');
 const HOUR = 60 * 60 * 1000;
 const DISCORD_EVENTS_CAP = 10000;
 const MAX_BODY = 256 * 1024;
@@ -104,6 +104,36 @@ function validateDotPayload(payload, now = Date.now(), accountLabels = null) {
     }
   }
   return result;
+}
+// Financial amounts are integer cents, never raw transaction records.
+function financeDate(v) {
+  if(typeof v!=='string'||!/^\d{4}-\d{2}-\d{2}$/.test(v)||!Number.isFinite(Date.parse(v+'T00:00:00Z'))||
+     new Date(v+'T00:00:00Z').toISOString().slice(0,10)!==v)bad();
+  return v;
+}
+function cents(v,nonnegative=false) {
+  if(!Number.isSafeInteger(v)||(nonnegative&&v<0))bad();
+  return v;
+}
+function validateFinances(value,now=Date.now()) {
+  shape(value,['checkedAt','firstEntry','lastEntry','month','total','inflows','outflows','variation','points']);
+  const checkedAt=timestamp(value.checkedAt,now);
+  financeDate(value.checkedAt.slice(0,10));
+  if(!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(value.checkedAt))bad();
+  const firstEntry=financeDate(value.firstEntry),lastEntry=financeDate(value.lastEntry);
+  if(firstEntry>lastEntry||typeof value.month!=='string'||!/^\d{4}-(?:0[1-9]|1[0-2])$/.test(value.month))bad();
+  const total=cents(value.total),inflows=cents(value.inflows,true),outflows=cents(value.outflows,true),variation=cents(value.variation);
+  if(inflows-outflows!==variation)bad();
+  let previous=null;
+  const points=array(value.points,2000).map(p=>{
+    shape(p,['date','value']);
+    const date=financeDate(p.date);
+    if(previous!==null&&date<=previous)bad();
+    previous=date;
+    return {date,value:cents(p.value)};
+  });
+  if(!points.length||points[0].date!==firstEntry||points.at(-1).date!==lastEntry||points.at(-1).value!==total)bad();
+  return {checkedAt,firstEntry,lastEntry,month:value.month,total,inflows,outflows,variation,points};
 }
 const digest = value => createHash('sha256').update(value, 'utf8').digest();
 function same(a, b) { return timingSafeEqual(digest(a), digest(b)); }
@@ -320,6 +350,10 @@ function createDotWidgetService(deps, env = process.env) {
   const scope=widgetScope(env);
   const accountLabels=parseAccountLabels(env.DOT_WIDGET_GMAIL_LABELS);
   const enabled = Boolean(scope && tokenValid(readToken) && tokenValid(writeToken) && !same(readToken, writeToken));
+  const financeRead=enabled?createHmac('sha256',writeToken).update('dot-finances-read-v1','utf8').digest('hex'):null;
+  const financeWrite=enabled?createHmac('sha256',writeToken).update('dot-finances-write-v1','utf8').digest('hex'):null;
+  const financeEnabled=enabled&&!same(financeRead,financeWrite)&&
+    ![readToken,writeToken].some(t=>same(t,financeRead)||same(t,financeWrite));
   let ready = false, busy = false, timer = null, initial = null;
   let discordCoverageSince = null;
   const discordEventKey=day=>scope.prefix+'discordEvents_'+day;
@@ -412,7 +446,33 @@ function createDotWidgetService(deps, env = process.env) {
     return result;
   }
 
+  async function handleFinances(req,res) {
+    if(!financeEnabled){send(res,404,{error:'Not found'});return;}
+    const token=req.method==='GET'?financeRead:req.method==='PUT'?financeWrite:null;
+    if(!token){send(res,405,{error:'Method not allowed'});return;}
+    if(!auth(req,token)){send(res,401,{error:'Unauthorized'});return;}
+    if(!ready){send(res,503,{error:'Unavailable'});return;}
+    try {
+      if(req.method==='GET'){
+        // Finance is deliberately excluded from the ordinary widget keys.
+        const key=scope.prefix+'finances';
+        const docs=await deps.Config.find({key:{$in:[key]}}).select({key:1,value:1,_id:0}).lean();
+        const value=docs.find(d=>d.key===key)?.value;
+        if(!value){send(res,404,{error:'Not found'});return;}
+        send(res,200,validateFinances(value));return;
+      }
+      const length=req.headers['content-length'];
+      if(length&&Number(length)>MAX_BODY){send(res,413,{error:'Too large'});return;}
+      if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||'')){send(res,415,{error:'Unsupported media type'});return;}
+      const value=validateFinances(await readBody(req));
+      const updated=await setIfNewer(deps.Config,scope,'finances',value);
+      send(res,updated?200:409,{updated});
+    }catch(e){
+      if(!res.headersSent)send(res,e instanceof InputError?(e.status||400):503,{error:e instanceof InputError?'Invalid request':'Unavailable'});
+    }
+  }
   async function handle(req, res) {
+    if(req.url==='/dot-widgets/finances'){await handleFinances(req,res);return true;}
     const detail=filmRoute(req.url);
     if (req.url !== '/dot-widgets' && !detail) return false;
     if (!enabled) { send(res,404,{error:'Not found'}); return true; }
