@@ -135,6 +135,29 @@ function validateFinances(value,now=Date.now()) {
   if(!points.length||points[0].date!==firstEntry||points.at(-1).date!==lastEntry||points.at(-1).value!==total)bad();
   return {checkedAt,firstEntry,lastEntry,month:value.month,total,inflows,outflows,variation,points};
 }
+// Private shipment display only: no tracking numbers, URLs, order IDs, addresses or pickup codes.
+function validateParcels(value,now=Date.now()) {
+  shape(value,['checkedAt','partial','parcels']);
+  const checkedAt=timestamp(value.checkedAt,now);
+  if(typeof value.partial!=='boolean')bad();
+  const carriers=['dpd','dhl','ups','fedex','colissimo','mondialrelay','chronopost','shop2shop','inpost','vintedgo','gls','other'];
+  const modes=['truck','airplane','ship','unknown'];
+  const destinations=['home','relay','unknown'];
+  const states=['preparing','transit','france','out_for_delivery','ready_for_pickup','verify'];
+  const parcels=array(value.parcels,40).map(p=>{
+    shape(p,['title','carrier','state','stage','mode','destination','observedAt']);
+    const title=string(p.title,64);
+    if(!carriers.includes(p.carrier)||!modes.includes(p.mode)||!destinations.includes(p.destination)||!states.includes(p.state))bad();
+    if(!Number.isInteger(p.stage)||p.stage<0||p.stage>4)bad();
+    const expected={preparing:0,transit:1,france:2,out_for_delivery:3,ready_for_pickup:4};
+    if(p.state!=='verify'&&p.stage!==expected[p.state])bad();
+    if(p.state==='ready_for_pickup'&&p.destination!=='relay')bad();
+    const observedAt=timestamp(p.observedAt,now);
+    if(observedAt>checkedAt)bad();
+    return {title,carrier:p.carrier,state:p.state,stage:p.stage,mode:p.mode,destination:p.destination,observedAt};
+  });
+  return {checkedAt,partial:value.partial,parcels};
+}
 const digest = value => createHash('sha256').update(value, 'utf8').digest();
 function same(a, b) { return timingSafeEqual(digest(a), digest(b)); }
 function tokenValid(v) { return typeof v === 'string' && /^[A-Za-z0-9_-]{43,256}$/.test(v); }
@@ -354,6 +377,10 @@ function createDotWidgetService(deps, env = process.env) {
   const financeWrite=enabled?createHmac('sha256',writeToken).update('dot-finances-write-v1','utf8').digest('hex'):null;
   const financeEnabled=enabled&&!same(financeRead,financeWrite)&&
     ![readToken,writeToken].some(t=>same(t,financeRead)||same(t,financeWrite));
+  const parcelRead=enabled?createHmac('sha256',writeToken).update('dot-parcels-read-v1','utf8').digest('hex'):null;
+  const parcelWrite=enabled?createHmac('sha256',writeToken).update('dot-parcels-write-v1','utf8').digest('hex'):null;
+  const parcelEnabled=enabled&&!same(parcelRead,parcelWrite)&&
+    ![readToken,writeToken,financeRead,financeWrite].some(t=>same(t,parcelRead)||same(t,parcelWrite));
   let ready = false, busy = false, timer = null, initial = null;
   let discordCoverageSince = null;
   const discordEventKey=day=>scope.prefix+'discordEvents_'+day;
@@ -471,7 +498,33 @@ function createDotWidgetService(deps, env = process.env) {
       if(!res.headersSent)send(res,e instanceof InputError?(e.status||400):503,{error:e instanceof InputError?'Invalid request':'Unavailable'});
     }
   }
+  async function handleParcels(req,res) {
+    if(!parcelEnabled){send(res,404,{error:'Not found'});return;}
+    const token=req.method==='GET'?parcelRead:req.method==='PUT'?parcelWrite:null;
+    if(!token){send(res,405,{error:'Method not allowed'});return;}
+    if(!auth(req,token)){send(res,401,{error:'Unauthorized'});return;}
+    if(!ready){send(res,503,{error:'Unavailable'});return;}
+    try {
+      if(req.method==='GET'){
+        // Parcel data is deliberately excluded from the ordinary widget keys.
+        const key=scope.prefix+'parcels';
+        const docs=await deps.Config.find({key:{$in:[key]}}).select({key:1,value:1,_id:0}).lean();
+        const value=docs.find(d=>d.key===key)?.value;
+        if(!value){send(res,404,{error:'Not found'});return;}
+        send(res,200,validateParcels(value));return;
+      }
+      const length=req.headers['content-length'];
+      if(length&&Number(length)>MAX_BODY){send(res,413,{error:'Too large'});return;}
+      if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||'')){send(res,415,{error:'Unsupported media type'});return;}
+      const value=validateParcels(await readBody(req));
+      const updated=await setIfNewer(deps.Config,scope,'parcels',value);
+      send(res,updated?200:409,{updated});
+    }catch(e){
+      if(!res.headersSent)send(res,e instanceof InputError?(e.status||400):503,{error:e instanceof InputError?'Invalid request':'Unavailable'});
+    }
+  }
   async function handle(req, res) {
+    if(req.url==='/dot-widgets'&&req.headers['x-dot-widget']==='parcels'){await handleParcels(req,res);return true;}
     if(req.url==='/dot-widgets/finances'){await handleFinances(req,res);return true;}
     const detail=filmRoute(req.url);
     if (req.url !== '/dot-widgets' && !detail) return false;
@@ -529,5 +582,6 @@ function createDotWidgetService(deps, env = process.env) {
   return {enabled, handle, start, stop, refresh, recordDiscordEvent, noteDiscordGap, noteDiscordReady, discordLiveSnapshot};
 }
 module.exports = {createDotWidgetService, validateDotPayload, refreshLetterboxd, widgetScope, parseAccountLabels, parisDay, providerFamily, createDiscordMembershipObserver};
+
 
 
