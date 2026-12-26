@@ -53,6 +53,16 @@ const dotWidgetService = createDotWidgetService({
   getWatchlist: getLetterboxdWatchlist,
   getTop500: getLetterboxdTop500,
   getDetails: film => getLetterboxdMovieDetails(film, { strictIdentity: true }),
+  getDiscordLive: guildId => {
+    if (!client.isReady()) return null;
+    const guild = client.guilds.cache.get(guildId);
+    if (!guild || !guild.available || guild.id !== guildId) return null;
+    return {
+      members: guild.memberCount,
+      voiceUsers: guild.voiceStates.cache.filter(state => Boolean(state.channelId)).size,
+      botActive: true
+    };
+  },
   syncTracking: syncLetterboxdWatchlistTracking
 });
 const PORT = process.env.PORT || 3000;
@@ -2315,6 +2325,17 @@ const client = new Client({
   ]
 });
 
+// A disconnection/unavailable guild breaks certainty of today's event coverage.
+client.on('shardDisconnect', () => dotWidgetService.noteDiscordGap());
+client.on('shardReconnecting', () => dotWidgetService.noteDiscordGap());
+client.on('shardResume', () => dotWidgetService.noteDiscordReady());
+client.on('shardReady', () => dotWidgetService.noteDiscordReady());
+client.on('guildUnavailable', guild => {
+  if (guild.id === process.env.DOT_WIDGET_GUILD_ID) dotWidgetService.noteDiscordGap();
+});
+client.on('guildAvailable', guild => {
+  if (guild.id === process.env.DOT_WIDGET_GUILD_ID) dotWidgetService.noteDiscordReady();
+});
 
 client.on('inviteCreate', invite => {
   const guild = invite.guild;
@@ -23900,6 +23921,7 @@ client.on('guildMemberAdd', async member => {
   }, 10 * 60 * 1000).unref();
 
   console.log(`Nouveau membre détecté : ${member.displayName}`);
+  void dotWidgetService.recordDiscordEvent(member.guild.id, 'join');
 
   try {
     await queueMemberJoin(member, processMemberJoin);
@@ -24064,6 +24086,7 @@ client.on('guildMemberRemove', async member => {
     console.log(
       `👋 Départ détecté : ${member.user.tag} (${member.id})`
     );
+    void dotWidgetService.recordDiscordEvent(member.guild.id, 'departure');
 
     // Petit délai pour laisser les Audit Logs Discord se mettre à jour
     await new Promise(resolve => setTimeout(resolve, 1000));

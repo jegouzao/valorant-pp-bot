@@ -2,6 +2,7 @@
 // A separate, token-protected iPhone widget endpoint. No unauthenticated data.
 const { createHash, timingSafeEqual } = require('node:crypto');
 const HOUR = 60 * 60 * 1000;
+const DISCORD_EVENTS_CAP = 10000;
 const MAX_BODY = 256 * 1024;
 const DOT_KEYS = ['sncf', 'gmail', 'discord', 'culture', 'bts'];
 const KEYS = [...DOT_KEYS, 'letterboxd', 'roulette'];
@@ -44,6 +45,12 @@ function https(v) {
 }
 function bool(v) { if (typeof v !== 'boolean') bad(); return v; }
 function optionalString(v, max, empty = true) { return v === null ? null : string(v, max, empty); }
+function parisDay(now) {
+  const parts=new Intl.DateTimeFormat('fr-FR',{timeZone:'Europe/Paris',year:'numeric',month:'2-digit',day:'2-digit'}).formatToParts(new Date(now));
+  const get=type=>parts.find(p=>p.type===type)?.value;
+  return get('year')+'-'+get('month')+'-'+get('day');
+}
+
 function validateDotPayload(payload, now = Date.now(), accountLabels = null) {
   if (!object(payload) || !Object.keys(payload).length || Object.keys(payload).some(k => !DOT_KEYS.includes(k))) bad();
   const result = {};
@@ -68,11 +75,17 @@ function validateDotPayload(payload, now = Date.now(), accountLabels = null) {
       if (new Set(accounts.map(x => x.label)).size !== accounts.length) bad();
       result[key] = { checkedAt: timestamp(value.checkedAt, now), accounts, total: count(value.total, true) };
     } else if (key === 'discord') {
-      shape(value, ['checkedAt', 'arrivals', 'departures', 'status', 'commit', 'errorSummary']);
+      shape(value, ['checkedAt', 'arrivals', 'departures', 'status', 'commit', 'errorSummary'], ['day', 'dayJoins', 'dayDepartures', 'dayCheckedAt']);
       const errorSummary = optionalString(value.errorSummary, 200);
       if (errorSummary && /\b[^\s@]+@[^\s@]+\.[^\s@]+\b/.test(errorSummary)) bad();
       result[key] = { checkedAt: timestamp(value.checkedAt, now), arrivals: count(value.arrivals, true), departures: count(value.departures, true),
         status: optionalString(value.status, 40), commit: optionalString(value.commit, 64), errorSummary };
+      if (['day','dayJoins','dayDepartures','dayCheckedAt'].some(k=>Object.hasOwn(value,k))) {
+        if (!['day','dayJoins','dayDepartures','dayCheckedAt'].every(k=>Object.hasOwn(value,k))) bad();
+        const dayCheckedAt=timestamp(value.dayCheckedAt,now);
+        if (value.day!==parisDay(Date.parse(dayCheckedAt)) || Date.parse(dayCheckedAt)>Date.parse(result[key].checkedAt)) bad();
+        Object.assign(result[key],{day:value.day,dayCheckedAt,dayJoins:count(value.dayJoins),dayDepartures:count(value.dayDepartures)});
+      }
     } else if (key === 'culture') {
       shape(value, ['checkedAt', 'items']);
       result[key] = { checkedAt: timestamp(value.checkedAt, now), items: array(value.items, 30).map(row => {
@@ -224,6 +237,20 @@ function safeProviderUrl(value) {
     return u.protocol==='https:' && u.hostname==='www.themoviedb.org' && !u.username && !u.password ? u.href : null;
   } catch { return null; }
 }
+function providerFamily(name) {
+  const n=name.normalize('NFKD').replace(/\p{M}/gu,'').toLowerCase().replace(/\+/g,' plus ').replace(/[^a-z0-9]+/g,' ').trim();
+  // Channel/add-on names denote a different subscription; preserve them.
+  if (/\b(?:channel|chaine|add on|addon|via)\b/.test(n)) return n.replace(/\s+/g,'');
+  if (/^netflix(?: |$)/.test(n)) return 'netflix';
+  if (/^(?:amazon )?prime video(?: |$)/.test(n)) return 'primevideo';
+  if (/^disney plus(?: |$)/.test(n)) return 'disneyplus';
+  if (/^(?:hbo )?max(?: |$)/.test(n)) return 'max';
+  if (/^apple tv plus(?: |$)/.test(n)) return 'appletvplus';
+  if (/^paramount plus(?: |$)/.test(n)) return 'paramountplus';
+  if (/^canal plus(?: |$)/.test(n)) return n.replace(/\s+/g,'');
+  return n.replace(/\b(?:with|avec) (?:ads?|advertising|publicite|pubs?)\b/g,'').replace(/\s+/g,'');
+}
+
 function normalizeMovie(slug, movie) {
   if (!object(movie) || !Number.isSafeInteger(movie.id) || movie.id<=0 || movie.adult===true || !boundedText(movie.title,200)) throw new Error('Film indisponible');
   const listNames=(items,max,filter=()=>true)=>Array.isArray(items)?[...new Set(items.filter(filter).map(x=>boundedText(x?.name,80)).filter(Boolean))].slice(0,max):[];
@@ -231,18 +258,21 @@ function normalizeMovie(slug, movie) {
   const genres=listNames(movie.genres,5);
   const cast=listNames(movie.credits?.cast,5);
   const providersData=movie['watch/providers']?.results?.FR;
-  const types=[['flatrate','Abonnement'],['free','Gratuit'],['ads','Gratuit avec publicité'],['rent','Location'],['buy','Achat']];
-  const providers=[], unique=new Set();
+  const types=[['flatrate','Abonnement'],['free','Gratuit'],['ads','Gratuit avec publicité']];
+  const providers=[], unique=new Set(), uniqueIds=new Set();
   for (const [key,label] of types) {
     const list=Array.isArray(providersData?.[key])?[...providersData[key]]:[];
     list.sort((a,b)=>(Number.isFinite(a?.display_priority)?a.display_priority:9999)-(Number.isFinite(b?.display_priority)?b.display_priority:9999));
     for (const item of list) {
-      const name=boundedText(item?.provider_name,80),id=Number.isSafeInteger(item?.provider_id)?'id:'+item.provider_id:'name:'+name.toLowerCase();
-      if (!name || unique.has(id)) continue;
-      unique.add(id);providers.push({name,type:label});
-      if (providers.length===3) break;
+      const name=boundedText(item?.provider_name,80),id=Number.isSafeInteger(item?.provider_id)?item.provider_id:null;
+      const family=providerFamily(name);
+      if (!name || !family || unique.has(family) || (id!==null&&uniqueIds.has(id))) continue;
+      unique.add(family);if(id!==null)uniqueIds.add(id);
+      const type=key==='flatrate'&&/\b(?:with ads|avec publicit[eé]|with advertising)\b/i.test(name)?'Abonnement avec publicité':label;
+      providers.push({name,type});
+      if (providers.length===4) break;
     }
-    if (providers.length===3) break;
+    if (providers.length===4) break;
   }
   return {slug,title:boundedText(movie.title,200),year:/^\d{4}-\d{2}-\d{2}$/.test(movie.release_date||'')?Number(movie.release_date.slice(0,4)):null,
     runtime:Number.isSafeInteger(movie.runtime)&&movie.runtime>0&&movie.runtime<3000?movie.runtime:null,
@@ -269,6 +299,8 @@ function createDotWidgetService(deps, env = process.env) {
   const accountLabels=parseAccountLabels(env.DOT_WIDGET_GMAIL_LABELS);
   const enabled = Boolean(scope && tokenValid(readToken) && tokenValid(writeToken) && !same(readToken, writeToken));
   let ready = false, busy = false, timer = null, initial = null;
+  let discordCoverageSince = null;
+  const discordEventKey=day=>scope.prefix+'discordEvents_'+day;
   const filmCache=new Map(), filmPending=new Map(), filmAttempts=[];
   const FILM_TTL=6*HOUR, FILM_LIMIT=12, FILM_CACHE_SIZE=160;
   function cacheFilm(key,value,expires) {
@@ -309,6 +341,55 @@ function createDotWidgetService(deps, env = process.env) {
     const value=await pending;
     send(res,value?200:404,value||{error:'Film unavailable'});
   }
+  function noteDiscordGap() { if (enabled && ready) discordCoverageSince=null; }
+  function noteDiscordReady(now=Date.now()) { if(enabled&&ready&&discordCoverageSince===null)discordCoverageSince=now; }
+  async function recordDiscordEvent(guildId, kind, now=Date.now()) {
+    if(!enabled||!ready||guildId!==scope.guildId||!['join','departure'].includes(kind)||!Number.isSafeInteger(now))return false;
+    const day=parisDay(now), field=kind==='join'?'joinTimes':'departureTimes', countField=kind==='join'?'joinTotal':'departureTotal';
+    const key=discordEventKey(day);
+    const update={$setOnInsert:{'value.day':day},
+      $inc:{['value.'+countField]:1},$push:{['value.'+field]:{$each:[now],$slice:-DISCORD_EVENTS_CAP}}};
+    try {
+      try{await deps.Config.updateOne({key},update,{upsert:true});}
+      catch(e){if(e?.code!==11000)throw e;await deps.Config.updateOne({key},update);}
+      return true;
+    } catch { noteDiscordGap(); return false; }
+  }
+  async function discordLiveSnapshot(stored,now=Date.now()) {
+    if(typeof deps.getDiscordLive!=='function')return stored;
+    // The source is the ready bot's gateway state, not the public approximate invite counts.
+    let live;try{live=await deps.getDiscordLive(scope.guildId);}catch{live=null;}
+    const valid=live?.botActive===true&&Number.isSafeInteger(live.members)&&live.members>=0&&Number.isSafeInteger(live.voiceUsers)&&live.voiceUsers>=0;
+    if(valid)noteDiscordReady(now);else noteDiscordGap();
+    const day=parisDay(now);
+    let result={...(stored||{}),members:valid?live.members:null,voiceUsers:valid?live.voiceUsers:null,
+      botActive:valid,liveCheckedAt:valid?new Date(now).toISOString():null,day,dayJoins:null,dayDepartures:null,dayComplete:false};
+    if(!valid)return result;
+    try {
+      const key=discordEventKey(day);
+      const docs=await deps.Config.find({key:{$in:[key]}}).select({key:1,value:1,_id:0}).lean();
+      const observed=docs.find(d=>d.key===key)?.value||{};
+      const joins=Array.isArray(observed.joinTimes)?observed.joinTimes.filter(Number.isSafeInteger):[];
+      const departures=Array.isArray(observed.departureTimes)?observed.departureTimes.filter(Number.isSafeInteger):[];
+      const joinTotal=Number.isSafeInteger(observed.joinTotal)?observed.joinTotal:joins.length;
+      const departureTotal=Number.isSafeInteger(observed.departureTotal)?observed.departureTotal:departures.length;
+      if(discordCoverageSince!==null&&parisDay(discordCoverageSince)<day) {
+        result.dayJoins=joinTotal;result.dayDepartures=departureTotal;result.dayComplete=true;
+      } else {
+        const cutoff=Date.parse(stored?.dayCheckedAt);
+        const baseline=stored?.day===day&&Number.isSafeInteger(stored?.dayJoins)&&Number.isSafeInteger(stored?.dayDepartures)&&
+          Number.isFinite(cutoff)&&cutoff<=now&&discordCoverageSince!==null&&cutoff>=discordCoverageSince;
+        const coveredAfter= (events,total)=>total<=events.length||(events.length&&cutoff>=Math.min(...events));
+        if(baseline&&coveredAfter(joins,joinTotal)&&coveredAfter(departures,departureTotal)){
+          result.dayJoins=stored.dayJoins+joins.filter(t=>t>cutoff).length;
+          result.dayDepartures=stored.dayDepartures+departures.filter(t=>t>cutoff).length;
+          result.dayComplete=true;
+        }
+      }
+    } catch { noteDiscordGap(); }
+    return result;
+  }
+
   async function handle(req, res) {
     const detail=filmRoute(req.url);
     if (req.url !== '/dot-widgets' && !detail) return false;
@@ -326,6 +407,8 @@ function createDotWidgetService(deps, env = process.env) {
           const doc = docs.find(d=>d.key===scope.prefix+key);
           if (doc && object(doc.value)) data[key]=doc.value;
         }
+        const discord=await discordLiveSnapshot(data.discord);
+        if(discord)data.discord=discord;
         send(res,200,data);
       } else {
         const length = req.headers['content-length'];
@@ -355,12 +438,13 @@ function createDotWidgetService(deps, env = process.env) {
   function start({schedule=true}={}) {
     if (!enabled || ready) return;
     ready = true;
+    noteDiscordReady();
     if (!schedule) return;
     initial=setTimeout(()=>void refresh(), 5000); initial.unref?.();
     timer=setInterval(()=>void refresh(), HOUR); timer.unref?.();
   }
-  function stop() { ready=false; if (timer)clearInterval(timer); if(initial)clearTimeout(initial); timer=initial=null; }
-  return {enabled, handle, start, stop, refresh};
+  function stop() { discordCoverageSince=null; ready=false; if (timer)clearInterval(timer); if(initial)clearTimeout(initial); timer=initial=null; }
+  return {enabled, handle, start, stop, refresh, recordDiscordEvent, noteDiscordGap, noteDiscordReady, discordLiveSnapshot};
 }
-module.exports = {createDotWidgetService, validateDotPayload, refreshLetterboxd, widgetScope, parseAccountLabels};
+module.exports = {createDotWidgetService, validateDotPayload, refreshLetterboxd, widgetScope, parseAccountLabels, parisDay, providerFamily};
 
