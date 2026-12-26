@@ -143,13 +143,13 @@ function validateParcels(value,now=Date.now()) {
   const carriers=['dpd','dhl','ups','fedex','colissimo','mondialrelay','chronopost','shop2shop','inpost','vintedgo','gls','other'];
   const modes=['truck','airplane','ship','unknown'];
   const destinations=['home','relay','unknown'];
-  const states=['preparing','transit','france','out_for_delivery','ready_for_pickup','verify'];
+  const states=['preparing','transit','france','out_for_delivery','ready_for_pickup','delivered','verify'];
   const parcels=array(value.parcels,40).map(p=>{
     shape(p,['title','carrier','state','stage','mode','destination','observedAt']);
     const title=string(p.title,64);
     if(!carriers.includes(p.carrier)||!modes.includes(p.mode)||!destinations.includes(p.destination)||!states.includes(p.state))bad();
     if(!Number.isInteger(p.stage)||p.stage<0||p.stage>4)bad();
-    const expected={preparing:0,transit:1,france:2,out_for_delivery:3,ready_for_pickup:4};
+    const expected={preparing:0,transit:1,france:2,out_for_delivery:3,ready_for_pickup:4,delivered:4};
     if(p.state!=='verify'&&p.stage!==expected[p.state])bad();
     if(p.state==='ready_for_pickup'&&p.destination!=='relay')bad();
     const observedAt=timestamp(p.observedAt,now);
