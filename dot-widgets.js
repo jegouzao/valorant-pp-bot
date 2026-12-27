@@ -116,7 +116,7 @@ function cents(v,nonnegative=false) {
   return v;
 }
 function validateFinances(value,now=Date.now()) {
-  shape(value,['checkedAt','firstEntry','lastEntry','month','total','inflows','outflows','variation','points']);
+  shape(value,['checkedAt','firstEntry','lastEntry','month','total','inflows','outflows','variation','points'],['orbitx','bookmakers']);
   const checkedAt=timestamp(value.checkedAt,now);
   financeDate(value.checkedAt.slice(0,10));
   if(!/^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-](?:[01]\d|2[0-3]):[0-5]\d)$/.test(value.checkedAt))bad();
@@ -133,7 +133,11 @@ function validateFinances(value,now=Date.now()) {
     return {date,value:cents(p.value)};
   });
   if(!points.length||points[0].date!==firstEntry||points.at(-1).date!==lastEntry||points.at(-1).value!==total)bad();
-  return {checkedAt,firstEntry,lastEntry,month:value.month,total,inflows,outflows,variation,points};
+  const result={checkedAt,firstEntry,lastEntry,month:value.month,total,inflows,outflows,variation,points};
+  const hasOrbitx=Object.hasOwn(value,'orbitx'),hasBookmakers=Object.hasOwn(value,'bookmakers');
+  if(hasOrbitx!==hasBookmakers)bad();
+  if(hasOrbitx){result.orbitx=cents(value.orbitx);result.bookmakers=cents(value.bookmakers);}
+  return result;
 }
 // Private shipment display only: no tracking numbers, URLs, order IDs, addresses or pickup codes.
 function validateParcels(value,now=Date.now()) {
@@ -208,6 +212,33 @@ async function setIfNewer(Config, scope, name, value) {
     if (e?.code === 11000) return false; // another writer committed a newer item
     throw e;
   }
+}
+// A legacy writer may run while the enriched writer is updating. Compare-and-swap
+// on the last verified timestamp ensures that older-schema writes cannot erase
+// independently supplied metrics for the same unchanged aggregate and month.
+function sameFinanceSource(a,b) {
+  return ['firstEntry','lastEntry','month','total','inflows','outflows','variation'].every(k=>a[k]===b[k])&&
+    Array.isArray(a.points)&&a.points.length===b.points.length&&
+    a.points.every((p,i)=>p.date===b.points[i].date&&p.value===b.points[i].value);
+}
+async function setFinanceIfNewer(Config,scope,value) {
+  const key=scope.prefix+'finances';
+  for(let i=0;i<5;i++){
+    const docs=await Config.find({key:{$in:[key]}}).select({key:1,value:1,_id:0}).lean();
+    const previous=docs.find(d=>d.key===key)?.value;
+    if(previous&&typeof previous.checkedAt==='string'&&previous.checkedAt>=value.checkedAt)return false;
+    let next=value;
+    if(!Object.hasOwn(value,'orbitx')&&previous&&
+       Number.isSafeInteger(previous.orbitx)&&Number.isSafeInteger(previous.bookmakers)&&sameFinanceSource(previous,value)){
+      next={...value,orbitx:previous.orbitx,bookmakers:previous.bookmakers};
+    }
+    const filter={key,'value.checkedAt':previous&&Object.hasOwn(previous,'checkedAt')?previous.checkedAt:{$exists:false}};
+    try{
+      const r=await Config.updateOne(filter,{$set:{value:next}},{upsert:!previous});
+      if(r.modifiedCount||r.upsertedCount)return true;
+    }catch(e){if(e?.code!==11000)throw e;}
+  }
+  return false;
 }
 async function claimRefresh(Config, scope, now) {
   const start = new Date(now).toISOString();
@@ -519,7 +550,7 @@ function createDotWidgetService(deps, env = process.env) {
       if(length&&Number(length)>MAX_BODY){send(res,413,{error:'Too large'});return;}
       if(!/^application\/json(?:\s*;|$)/i.test(req.headers['content-type']||'')){send(res,415,{error:'Unsupported media type'});return;}
       const value=validateFinances(await readBody(req));
-      const updated=await setIfNewer(deps.Config,scope,'finances',value);
+      const updated=await setFinanceIfNewer(deps.Config,scope,value);
       send(res,updated?200:409,{updated});
     }catch(e){
       if(!res.headersSent)send(res,e instanceof InputError?(e.status||400):503,{error:e instanceof InputError?'Invalid request':'Unavailable'});
