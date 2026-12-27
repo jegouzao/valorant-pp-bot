@@ -552,11 +552,29 @@ function createDotWidgetService(deps, env = process.env) {
     if(valid)noteDiscordReady(now);else noteDiscordGap();
     const day=parisDay(now);
     let result={...(stored||{}),members:valid?live.members:null,voiceUsers:valid?live.voiceUsers:null,
-      botActive:valid,liveCheckedAt:valid?new Date(now).toISOString():null,day,dayJoins:null,dayDepartures:null,dayComplete:false};
+      botActive:valid,liveCheckedAt:valid?new Date(now).toISOString():null,day,dayJoins:null,dayDepartures:null,dayComplete:false,observedJoins24h:null,observedDepartures24h:null,movement24hComplete:false};
     if(!valid)return result;
     try {
       const key=discordEventKey(day);
-      const docs=await deps.Config.find({key:{$in:[key]}}).select({key:1,value:1,_id:0}).lean();
+      const since=now-24*HOUR;
+      const windowKeys=[...new Set([parisDay(since),parisDay(since+12*HOUR),day])].map(discordEventKey);
+      const docs=await deps.Config.find({key:{$in:windowKeys}}).select({key:1,value:1,_id:0}).lean();
+      // Report only persisted, positively observed events; never derive joins or departures from a net member count.
+      let windowIntact=true,observedJoins=0,observedDepartures=0;
+      for(const doc of docs){
+        if(!windowKeys.includes(doc.key))continue;
+        const value=doc.value||{};
+        for(const [arrayField,totalField,kind] of [['joinTimes','joinTotal','join'],['departureTimes','departureTotal','departure']]){
+          const events=Array.isArray(value[arrayField])?value[arrayField].filter(Number.isSafeInteger):[];
+          const total=Number.isSafeInteger(value[totalField])?value[totalField]:events.length;
+          if(total>events.length&&(!events.length||Math.min(...events)>since))windowIntact=false;
+          const n=events.filter(t=>t>since&&t<=now).length;
+          if(kind==='join')observedJoins+=n;else observedDepartures+=n;
+        }
+      }
+      result.observedJoins24h=observedJoins;
+      result.observedDepartures24h=observedDepartures;
+      result.movement24hComplete=windowIntact&&discordCoverageSince!==null&&discordCoverageSince<=since;
       const observed=docs.find(d=>d.key===key)?.value||{};
       const joins=Array.isArray(observed.joinTimes)?observed.joinTimes.filter(Number.isSafeInteger):[];
       const departures=Array.isArray(observed.departureTimes)?observed.departureTimes.filter(Number.isSafeInteger):[];
