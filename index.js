@@ -4919,6 +4919,8 @@ const letterboxdWatchedPending = new Map();
 const letterboxdWatchedRetry = new Map();
 const letterboxdRssCache = new Map();
 
+const letterboxdRssPending = new Map();
+const letterboxdRssRetry = new Map();
 async function getLetterboxdRssFilms(username) {
   const cached = letterboxdRssCache.get(username);
 
@@ -4926,16 +4928,25 @@ async function getLetterboxdRssFilms(username) {
     return cached.films;
   }
 
+  if (letterboxdRssPending.has(username)) return letterboxdRssPending.get(username);
+  if ((letterboxdRssRetry.get(username)||0)>Date.now()) throw new Error('RSS Letterboxd temporairement indisponible');
+  const operation=(async()=>{
   const url = `https://letterboxd.com/${username}/rss/`;
-
-  const response = await fetch(url, {
-    headers: {
-      Accept: 'application/rss+xml, application/xml, text/xml'
-    },
-    signal: AbortSignal.timeout(10000)
-  });
-
+  const headers={Accept:'application/rss+xml, application/xml, text/xml'};
+  if(cached?.etag)headers['If-None-Match']=cached.etag;
+  if(cached?.lastModified)headers['If-Modified-Since']=cached.lastModified;
+  try {
+  const response = await fetch(url, {headers,signal:AbortSignal.timeout(10000)});
+  if(response.status===304&&cached){
+    letterboxdRssRetry.delete(username);
+    letterboxdRssCache.set(username,{...cached,checkedAt:new Date().toISOString(),expiresAt:Date.now()+5*60000});
+    return cached.films;
+  }
   if (!response.ok) {
+    const retry=response.headers.get('Retry-After');
+    const delay=retry&&/^\d+$/.test(retry)?Number(retry)*1000:Date.parse(retry)-Date.now();
+    const fallback=[403,429].includes(response.status)?30*60000:15*60000;
+    letterboxdRssRetry.set(username,Date.now()+Math.max(fallback,Number.isFinite(delay)?delay:0));
     throw new Error(`RSS Letterboxd — HTTP ${response.status}`);
   }
 
@@ -5001,6 +5012,9 @@ async function getLetterboxdRssFilms(username) {
 
   letterboxdRssCache.set(username, {
     films: result,
+    etag:response.headers.get('ETag'),
+    lastModified:response.headers.get('Last-Modified'),
+    checkedAt:new Date().toISOString(),
     expiresAt: Date.now() + 5 * 60 * 1000
   });
 
@@ -5008,13 +5022,21 @@ async function getLetterboxdRssFilms(username) {
     `[LETTERBOXD RSS] ${username} — ${result.length} films récupérés`
   );
 
+  letterboxdRssRetry.delete(username);
   return result;
+  }catch(error){
+    if((letterboxdRssRetry.get(username)||0)<=Date.now())letterboxdRssRetry.set(username,Date.now()+15*60000);
+    throw error;
+  }
+  })();
+  letterboxdRssPending.set(username,operation);
+  try{return await operation;}finally{letterboxdRssPending.delete(username);}
 }
 
 
 async function getLetterboxdWatchedFilms(
   username,
-  { allowStale = false, conservative = false } = {}
+  { allowStale = false, conservative = false, rssOnly = false } = {}
 ) {
   const pseudo = username.trim().toLowerCase();
 
@@ -5029,7 +5051,7 @@ async function getLetterboxdWatchedFilms(
       let saved = await getConfigValue(key, null);
 
       if (
-        (letterboxdWatchedRetry.get(pseudo) || 0)
+        !rssOnly && (letterboxdWatchedRetry.get(pseudo) || 0)
         <= Date.now()
       ) {
         try {
@@ -5100,10 +5122,10 @@ if (allowStale) {
     saved = {
       ...saved,
       films: [...merged.values()],
-      rssSyncedAt: new Date().toISOString()
+      rssSyncedAt: letterboxdRssCache.get(pseudo)?.checkedAt || new Date().toISOString()
     };
 
-    await setConfigValue(key, saved);
+    if(!rssOnly||added>0)await setConfigValue(key, saved);
 
     console.log(
       `[LETTERBOXD RSS] ${pseudo} — ${added} nouveau(x) film(s), ${saved.films.length} au total`
@@ -5112,7 +5134,8 @@ if (allowStale) {
     return {
       ...saved,
       stale: true,
-      rssUpdated: true
+      rssUpdated: true,
+      rssFilms
     };
 
   } catch (error) {
