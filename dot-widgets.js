@@ -2,6 +2,7 @@
 // A separate, token-protected iPhone widget endpoint. No unauthenticated data.
 const { createHash, createHmac, timingSafeEqual } = require('node:crypto');
 const HOUR = 60 * 60 * 1000;
+const RSS_INTERVAL = 10 * 60 * 1000;
 const DISCORD_EVENTS_CAP = 10000;
 const MAX_BODY = 256 * 1024;
 const DOT_KEYS = ['sncf', 'gmail', 'discord', 'culture', 'bts'];
@@ -240,12 +241,12 @@ async function setFinanceIfNewer(Config,scope,value) {
   }
   return false;
 }
-async function claimRefresh(Config, scope, now) {
+async function claimRefresh(Config, scope, now, leaseKey=scope.leaseKey, duration=HOUR) {
   const start = new Date(now).toISOString();
   try {
     const r = await Config.updateOne(
-      { key: scope.leaseKey, $or: [{value: {$lte: start}}, {value: {$exists: false}}] },
-      { $set: {value: new Date(now + HOUR).toISOString()} }, {upsert: true}
+      { key: leaseKey, $or: [{value: {$lte: start}}, {value: {$exists: false}}] },
+      { $set: {value: new Date(now + duration).toISOString()} }, {upsert: true}
     );
     return Boolean(r.modifiedCount || r.upsertedCount);
   } catch (e) { if (e?.code === 11000) return false; throw e; }
@@ -314,6 +315,51 @@ async function refreshLetterboxd(deps, scope, now = Date.now()) {
   await setIfNewer(Config, scope, 'letterboxd', letterboxd);
   await setIfNewer(Config, scope, 'roulette', roulette);
   return true;
+}
+// Apply only exact journal matches to one previously verified pair; never infer a watchlist edit.
+function validRssBase(p,r) {
+  if(!p||!r||typeof p.checkedAt!=='string'||p.checkedAt!==r.checkedAt||p.topTotal!==500||
+     ![p.watchSeen,p.watchTotal,p.topSeen,p.topTotal].every(n=>Number.isSafeInteger(n)&&n>=0)||
+     p.watchSeen>p.watchTotal||p.topSeen>p.topTotal)return false;
+  const valid=(list,n)=>Array.isArray(list)&&list.length===n&&list.every(f=>typeof f?.slug==='string'&&
+    /^[a-z0-9-]{1,160}$/.test(f.slug))&&new Set(list.map(f=>f.slug)).size===list.length;
+  return valid(r.watchlist,p.watchTotal-p.watchSeen)&&valid(r.top500,p.topTotal-p.topSeen);
+}
+function applyRssOverlay(p,r,overlay) {
+  if(!validRssBase(p,r)||!overlay||overlay.baseCheckedAt!==p.checkedAt||
+     !Array.isArray(overlay.slugs)||!overlay.slugs.length||overlay.slugs.length>3500||
+     overlay.slugs.some(s=>typeof s!=='string'||! /^[a-z0-9-]{1,160}$/.test(s)))return null;
+  const seen=new Set(overlay.slugs),watchlist=r.watchlist.filter(f=>!seen.has(f.slug)),top500=r.top500.filter(f=>!seen.has(f.slug));
+  const w=r.watchlist.length-watchlist.length,t=r.top500.length-top500.length;
+  if(!w&&!t)return null;
+  // checkedAt is the original list verification date, not the feed check date.
+  const metadata={source:'RSS + watchlist',partial:true,rssSyncedAt:overlay.rssSyncedAt,
+    watchlistCheckedAt:p.checkedAt,top500CheckedAt:r.checkedAt};
+  return {letterboxd:{...p,watchSeen:p.watchSeen+w,topSeen:p.topSeen+t,...metadata},
+    roulette:{...r,watchlist,top500,...metadata}};
+}
+async function refreshLetterboxdRss(deps,scope,now=Date.now()) {
+  const {Config,findProfile,getWatched}=deps;
+  const profile=await findProfile(scope.guildId,scope.username);
+  if(!profile||profile.guildId!==scope.guildId||profile.username!==scope.username||typeof profile.userId!=='string')return false;
+  const keys=['letterboxd','roulette','letterboxdRssOverlay'];
+  const docs=await Config.find({key:{$in:keys.map(k=>scope.prefix+k)}}).select({key:1,value:1,_id:0}).lean();
+  const get=k=>docs.find(d=>d.key===scope.prefix+k)?.value;
+  const p=get('letterboxd'),r=get('roulette'),old=get('letterboxdRssOverlay');
+  if(!validRssBase(p,r))return false;
+  // rssOnly is an explicit no-HTML operation on the existing watched snapshot.
+  const seen=await getWatched(scope.username,{allowStale:true,conservative:true,rssOnly:true});
+  if(!seen||seen.rssUpdated!==true||!Array.isArray(seen.rssFilms))return false;
+  const feedTime=Date.parse(seen.rssSyncedAt);
+  if(!Number.isFinite(feedTime)||feedTime<now-RSS_INTERVAL||feedTime>now+60000)return false;
+  const pending=new Set([...r.watchlist,...r.top500].map(f=>f.slug));
+  const previous=old?.baseCheckedAt===p.checkedAt&&Array.isArray(old.slugs)?old.slugs.filter(s=>pending.has(s)):[];
+  const exact=seen.rssFilms.map(f=>f?.slug).filter(s=>pending.has(s));
+  const slugs=[...new Set([...previous,...exact])].sort();
+  if(slugs.length===new Set(previous).size)return false;
+  // One overlay record is atomic; readers ignore it after a full refresh replaces its base.
+  return setIfNewer(Config,scope,'letterboxdRssOverlay',{checkedAt:new Date(now).toISOString(),baseCheckedAt:p.checkedAt,
+    rssSyncedAt:new Date(feedTime).toISOString(),slugs});
 }
 // Film details are served only for a slug in the current personal roulette lists.
 function boundedText(value, max) {
@@ -439,7 +485,7 @@ function createDotWidgetService(deps, env = process.env) {
   const parcelWrite=enabled?createHmac('sha256',writeToken).update('dot-parcels-write-v1','utf8').digest('hex'):null;
   const parcelEnabled=enabled&&!same(parcelRead,parcelWrite)&&
     ![readToken,writeToken,financeRead,financeWrite].some(t=>same(t,parcelRead)||same(t,parcelWrite));
-  let ready = false, busy = false, timer = null, initial = null;
+  let ready = false, busy = false, timer = null, initial = null, rssTimer = null;
   let discordCoverageSince = null;
   const discordEventKey=day=>scope.prefix+'discordEvents_'+day;
   const filmCache=new Map(), filmPending=new Map(), filmAttempts=[];
@@ -452,8 +498,10 @@ function createDotWidgetService(deps, env = process.env) {
   async function handleFilm(req,res) {
     const slug=filmSlug(req.url);
     // Membership is checked again even for cached metadata, so a deleted list entry is not retrievable.
-    const docs=await deps.Config.find({key:{$in:[scope.prefix+'roulette']}}).select({key:1,value:1,_id:0}).lean();
-    const roulette=docs.find(d=>d.key===scope.prefix+'roulette')?.value;
+    const docs=await deps.Config.find({key:{$in:['roulette','letterboxd','letterboxdRssOverlay'].map(k=>scope.prefix+k)}}).select({key:1,value:1,_id:0}).lean();
+    const get=k=>docs.find(d=>d.key===scope.prefix+k)?.value;
+    const overlay=applyRssOverlay(get('letterboxd'),get('roulette'),get('letterboxdRssOverlay'));
+    const roulette=overlay?.roulette||get('roulette');
     const validLists=[roulette?.watchlist,roulette?.top500].filter(Array.isArray);
     const film=validLists.flat().find(f=>f?.slug===slug && typeof f.title==='string');
     if(!film){send(res,404,{error:'Film unavailable'});return;}
@@ -594,12 +642,14 @@ function createDotWidgetService(deps, env = process.env) {
     try {
       if (detail) { await handleFilm(req,res); return true; }
       if (req.method === 'GET') {
-        const docs = await deps.Config.find({key:{$in:KEYS.map(k=>scope.prefix+k)}}).select({key:1,value:1,_id:0}).lean();
+        const docs = await deps.Config.find({key:{$in:[...KEYS,'letterboxdRssOverlay'].map(k=>scope.prefix+k)}}).select({key:1,value:1,_id:0}).lean();
         const data = {};
         for (const key of KEYS) {
           const doc = docs.find(d=>d.key===scope.prefix+key);
           if (doc && object(doc.value)) data[key]=doc.value;
         }
+        const overlay=applyRssOverlay(data.letterboxd,data.roulette,docs.find(d=>d.key===scope.prefix+'letterboxdRssOverlay')?.value);
+        if(overlay)Object.assign(data,overlay);
         const discord=await discordLiveSnapshot(data.discord);
         if(discord)data.discord=discord;
         send(res,200,data);
@@ -628,6 +678,14 @@ function createDotWidgetService(deps, env = process.env) {
       return await refreshLetterboxd(deps,scope,now);
     } catch { return false; } finally { busy = false; }
   }
+  async function refreshRss(now=Date.now()) {
+    if(!enabled||!ready||busy)return false;
+    busy=true;
+    try {
+      if(!await claimRefresh(deps.Config,scope,now,scope.leaseKey+'_rss',RSS_INTERVAL))return false;
+      return await refreshLetterboxdRss(deps,scope,now);
+    }catch{return false;}finally{busy=false;}
+  }
   function start({schedule=true}={}) {
     if (!enabled || ready) return;
     ready = true;
@@ -635,11 +693,12 @@ function createDotWidgetService(deps, env = process.env) {
     if (!schedule) return;
     initial=setTimeout(()=>void refresh(), 5000); initial.unref?.();
     timer=setInterval(()=>void refresh(), HOUR); timer.unref?.();
+    rssTimer=setInterval(()=>void refreshRss(),RSS_INTERVAL);rssTimer.unref?.();
   }
-  function stop() { discordCoverageSince=null; ready=false; if (timer)clearInterval(timer); if(initial)clearTimeout(initial); timer=initial=null; }
-  return {enabled, handle, start, stop, refresh, recordDiscordEvent, noteDiscordGap, noteDiscordReady, discordLiveSnapshot};
+  function stop() { discordCoverageSince=null; ready=false; if (timer)clearInterval(timer); if(initial)clearTimeout(initial); if(rssTimer)clearInterval(rssTimer); timer=initial=rssTimer=null; }
+  return {enabled, handle, start, stop, refresh, refreshRss, recordDiscordEvent, noteDiscordGap, noteDiscordReady, discordLiveSnapshot};
 }
-module.exports = {createDotWidgetService, validateDotPayload, refreshLetterboxd, widgetScope, parseAccountLabels, parisDay, providerFamily, createDiscordMembershipObserver};
+module.exports = {createDotWidgetService, validateDotPayload, refreshLetterboxd, widgetScope, parseAccountLabels, parisDay, providerFamily, createDiscordMembershipObserver, applyRssOverlay, refreshLetterboxdRss};
 
 
 
