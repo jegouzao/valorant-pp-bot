@@ -555,7 +555,7 @@ function createDotWidgetService(deps, env = process.env) {
     const day=parisDay(now);
     let result={...(stored||{}),members:valid?live.members:null,voiceUsers:valid?live.voiceUsers:null,
       botActive:valid,liveCheckedAt:valid?new Date(now).toISOString():null,day,dayJoins:null,dayDepartures:null,dayComplete:false,observedDayJoins:null,observedDayDepartures:null,observedJoins24h:null,observedDepartures24h:null,movement24hComplete:false};
-    if(!valid)return result;
+    // Persisted events remain readable while the Discord connection is unavailable.
     try {
       const key=discordEventKey(day);
       const since=now-24*HOUR;
