@@ -3,6 +3,7 @@ const sharp = require('sharp');
 const fs = require('fs');
 const path = require('path'); // ← mettre path avant son utilisation
 const cheerio = require('cheerio/slim');
+const { PRIVATE_TASTE_USER, extractRssTaste } = require('./letterboxd-taste');
 const dataDir = path.join(__dirname, 'data');
 if (!fs.existsSync(dataDir)) fs.mkdirSync(dataDir, { recursive: true });
 const Points = require('./models/Points');
@@ -5002,11 +5003,19 @@ async function getLetterboxdRssFilms(username) {
 
     if (!slug) return;
 
-    films.set(slug, {
-      slug,
-      title,
-      url: `https://letterboxd.com/film/${slug}/`
-    });
+    const film = { slug, title, url: `https://letterboxd.com/film/${slug}/` };
+    if (username === PRIVATE_TASTE_USER) {
+      if (target.pathname.split('/')[1]?.toLowerCase() !== username) return;
+      const field = name => item.find('letterboxd\\:' + name).first().text().trim();
+      const taste = extractRssTaste({
+        watchedDate, publishedAt: item.children('pubDate').first().text().trim(),
+        rawRating: field('memberRating'), rawLike: field('memberLike'), rawYear: field('filmYear')
+      });
+      if (taste) film.taste = taste;
+      const previous = films.get(slug);
+      if (previous?.taste && (!taste || previous.taste.publishedAt >= taste.publishedAt)) return;
+    }
+    films.set(slug, film);
   });
 
   const result = [...films.values()];
@@ -5115,7 +5124,8 @@ if (allowStale) {
 
     for (const film of rssFilms) {
       if (!merged.has(film.slug)) {
-        merged.set(film.slug, film);
+        const {taste, ...watchedFilm} = film;
+        merged.set(film.slug, watchedFilm);
         added++;
       }
     }

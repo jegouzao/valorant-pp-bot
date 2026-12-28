@@ -1,6 +1,7 @@
 'use strict';
 // A separate, token-protected iPhone widget endpoint. No unauthenticated data.
 const { createHash, createHmac, timingSafeEqual } = require('node:crypto');
+const { PRIVATE_TASTE_USER, mergePrivateTaste } = require('./letterboxd-taste');
 const HOUR = 60 * 60 * 1000;
 const RSS_INTERVAL = 10 * 60 * 1000;
 const DISCORD_EVENTS_CAP = 10000;
@@ -352,14 +353,27 @@ async function refreshLetterboxdRss(deps,scope,now=Date.now()) {
   if(!seen||seen.rssUpdated!==true||!Array.isArray(seen.rssFilms))return false;
   const feedTime=Date.parse(seen.rssSyncedAt);
   if(!Number.isFinite(feedTime)||feedTime<now-RSS_INTERVAL||feedTime>now+60000)return false;
+  let tasteUpdated=false;
+  if(scope.username===PRIVATE_TASTE_USER){
+    try {
+      const key=scope.prefix+'letterboxdPreferences';
+      const privateDocs=await Config.find({key:{$in:[key]}}).select({key:1,value:1,_id:0}).lean();
+      const oldTaste=privateDocs.find(d=>d.key===key)?.value?.films;
+      const taste=mergePrivateTaste(scope.username,oldTaste,seen.rssFilms,now);
+      if(taste.changed) tasteUpdated=await setIfNewer(Config,scope,'letterboxdPreferences',{
+        checkedAt:new Date(now).toISOString(),rssSyncedAt:new Date(feedTime).toISOString(),
+        source:'Letterboxd diary RSS',partial:true,films:taste.films
+      });
+    } catch { /* Existing counters continue regardless of personal preference writes. */ }
+  }
   const pending=new Set([...r.watchlist,...r.top500].map(f=>f.slug));
   const previous=old?.baseCheckedAt===p.checkedAt&&Array.isArray(old.slugs)?old.slugs.filter(s=>pending.has(s)):[];
   const exact=seen.rssFilms.map(f=>f?.slug).filter(s=>pending.has(s));
   const slugs=[...new Set([...previous,...exact])].sort();
-  if(slugs.length===new Set(previous).size)return false;
+  if(slugs.length===new Set(previous).size)return tasteUpdated;
   // One overlay record is atomic; readers ignore it after a full refresh replaces its base.
-  return setIfNewer(Config,scope,'letterboxdRssOverlay',{checkedAt:new Date(now).toISOString(),baseCheckedAt:p.checkedAt,
-    rssSyncedAt:new Date(feedTime).toISOString(),slugs});
+  return (await setIfNewer(Config,scope,'letterboxdRssOverlay',{checkedAt:new Date(now).toISOString(),baseCheckedAt:p.checkedAt,
+    rssSyncedAt:new Date(feedTime).toISOString(),slugs}))||tasteUpdated;
 }
 // Film details are served only for a slug in the current personal roulette lists.
 function boundedText(value, max) {
@@ -656,14 +670,22 @@ function createDotWidgetService(deps, env = process.env) {
     if(req.url==='/dot-widgets'&&req.headers['x-dot-widget']==='parcels'){await handleParcels(req,res);return true;}
     if(req.url==='/dot-widgets/finances'){await handleFinances(req,res);return true;}
     const detail=filmRoute(req.url);
-    if (req.url !== '/dot-widgets' && !detail) return false;
-    if (!enabled) { send(res,404,{error:'Not found'}); return true; }
-    const token = req.method === 'GET' ? readToken : !detail && req.method === 'PUT' ? writeToken : null;
+    const preferences=req.url==='/dot-widgets/letterboxd-preferences';
+    if (req.url !== '/dot-widgets' && !detail && !preferences) return false;
+    if (!enabled || (preferences && scope.username!==PRIVATE_TASTE_USER)) { send(res,404,{error:'Not found'}); return true; }
+    const token = req.method === 'GET' ? readToken : !detail && !preferences && req.method === 'PUT' ? writeToken : null;
     if (!token) { send(res,405,{error:'Method not allowed'}); return true; }
     if (!auth(req,token)) { send(res,401,{error:'Unauthorized'}); return true; }
     if (!ready) { send(res,503,{error:'Unavailable'}); return true; }
     try {
       if (detail) { await handleFilm(req,res); return true; }
+      if (preferences) {
+        const key=scope.prefix+'letterboxdPreferences';
+        const docs=await deps.Config.find({key:{$in:[key]}}).select({key:1,value:1,_id:0}).lean();
+        const value=docs.find(d=>d.key===key)?.value;
+        if(!value){send(res,404,{error:'Not found'});return true;}
+        send(res,200,value);return true;
+      }
       if (req.method === 'GET') {
         const docs = await deps.Config.find({key:{$in:[...KEYS,'letterboxdRssOverlay'].map(k=>scope.prefix+k)}}).select({key:1,value:1,_id:0}).lean();
         const data = {};
