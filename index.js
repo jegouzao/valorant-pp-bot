@@ -2329,6 +2329,7 @@ const client = new Client({
 const observeWidgetMembership = createDiscordMembershipObserver({
   guildId: process.env.DOT_WIDGET_GUILD_ID,
   isReady: () => client.isReady(),
+  canRecordDuringGap: timestamp => dotWidgetService.canRecordDiscordDuringGap(timestamp),
   record: (guildId, kind, timestamp) => dotWidgetService.recordDiscordEvent(guildId, kind, timestamp),
   onError: () => dotWidgetService.noteDiscordGap()
 });
