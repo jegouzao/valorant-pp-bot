@@ -453,7 +453,7 @@ function widgetScope(env) {
 // Observe the raw Discord dispatch rather than the cache-dependent GuildMemberRemove event.
 // No user ID or member payload is retained. The gateway's per-shard sequence is monotonic
 // within a session; READY starts a new session, RESUMED preserves it.
-function createDiscordMembershipObserver({guildId,isReady,record,now=Date.now,onError=()=>{}}) {
+function createDiscordMembershipObserver({guildId,isReady,canRecordDuringGap=()=>false,record,now=Date.now,onError=()=>{}}) {
   const lastSequence=new Map();
   return (packet,shardId) => {
     if (!packet || packet.op!==0 || !Number.isSafeInteger(shardId)) return false;
@@ -463,10 +463,11 @@ function createDiscordMembershipObserver({guildId,isReady,record,now=Date.now,on
     const previous=lastSequence.get(shardId);
     if(previous!==undefined && packet.s<=previous)return false;
     lastSequence.set(shardId,packet.s);
-    // Events replayed during unavailable/reconnecting states have an uncertain calendar day.
-    // The existing coverage guard marks the day incomplete. Do not assign them to today.
-    if (!isReady()) return false;
-    try { Promise.resolve(record(guildId,kind,now())).catch(onError); }
+    // A replay during a known gap entirely within the same Paris calendar day can be counted.
+    // A gap crossing midnight, or an unknown gap, cannot be attributed reliably.
+    const receivedAt=now();
+    if (!isReady() && !canRecordDuringGap(receivedAt)) return false;
+    try { Promise.resolve(record(guildId,kind,receivedAt)).catch(onError); }
     catch { onError(); return false; }
     return true;
   };
@@ -486,7 +487,7 @@ function createDotWidgetService(deps, env = process.env) {
   const parcelEnabled=enabled&&!same(parcelRead,parcelWrite)&&
     ![readToken,writeToken,financeRead,financeWrite].some(t=>same(t,parcelRead)||same(t,parcelWrite));
   let ready = false, busy = false, timer = null, initial = null, rssTimer = null;
-  let discordCoverageSince = null;
+  let discordCoverageSince = null, discordGapSince = null;
   const discordEventKey=day=>scope.prefix+'discordEvents_'+day;
   const filmCache=new Map(), filmPending=new Map(), filmAttempts=[];
   const FILM_TTL=6*HOUR, FILM_LIMIT=12, FILM_CACHE_SIZE=160;
@@ -530,8 +531,9 @@ function createDotWidgetService(deps, env = process.env) {
     const value=await pending;
     send(res,value?200:404,value||{error:'Film unavailable'});
   }
-  function noteDiscordGap() { if (enabled && ready) discordCoverageSince=null; }
-  function noteDiscordReady(now=Date.now()) { if(enabled&&ready&&discordCoverageSince===null)discordCoverageSince=now; }
+  function noteDiscordGap(now=Date.now()) { if (enabled && ready) { if(discordGapSince===null)discordGapSince=now;discordCoverageSince=null; } }
+  function noteDiscordReady(now=Date.now()) { if(enabled&&ready){if(discordCoverageSince===null)discordCoverageSince=now;discordGapSince=null;} }
+  function canRecordDiscordDuringGap(now=Date.now()) {return enabled&&ready&&discordGapSince!==null&&now>=discordGapSince&&parisDay(discordGapSince)===parisDay(now);}
   async function recordDiscordEvent(guildId, kind, now=Date.now()) {
     if(!enabled||!ready||guildId!==scope.guildId||!['join','departure'].includes(kind)||!Number.isSafeInteger(now))return false;
     const day=parisDay(now), field=kind==='join'?'joinTimes':'departureTimes', countField=kind==='join'?'joinTotal':'departureTotal';
@@ -552,7 +554,7 @@ function createDotWidgetService(deps, env = process.env) {
     if(valid)noteDiscordReady(now);else noteDiscordGap();
     const day=parisDay(now);
     let result={...(stored||{}),members:valid?live.members:null,voiceUsers:valid?live.voiceUsers:null,
-      botActive:valid,liveCheckedAt:valid?new Date(now).toISOString():null,day,dayJoins:null,dayDepartures:null,dayComplete:false,observedJoins24h:null,observedDepartures24h:null,movement24hComplete:false};
+      botActive:valid,liveCheckedAt:valid?new Date(now).toISOString():null,day,dayJoins:null,dayDepartures:null,dayComplete:false,observedDayJoins:null,observedDayDepartures:null,observedJoins24h:null,observedDepartures24h:null,movement24hComplete:false};
     if(!valid)return result;
     try {
       const key=discordEventKey(day);
@@ -580,6 +582,9 @@ function createDotWidgetService(deps, env = process.env) {
       const departures=Array.isArray(observed.departureTimes)?observed.departureTimes.filter(Number.isSafeInteger):[];
       const joinTotal=Number.isSafeInteger(observed.joinTotal)?observed.joinTotal:joins.length;
       const departureTotal=Number.isSafeInteger(observed.departureTotal)?observed.departureTotal:departures.length;
+      // Persisted civil-day totals remain available even when coverage was interrupted.
+      // The separate dayComplete flag continues to distinguish observed from exhaustive counts.
+      result.observedDayJoins=joinTotal;result.observedDayDepartures=departureTotal;
       if(discordCoverageSince!==null&&parisDay(discordCoverageSince)<day) {
         result.dayJoins=joinTotal;result.dayDepartures=departureTotal;result.dayComplete=true;
       } else {
@@ -713,8 +718,8 @@ function createDotWidgetService(deps, env = process.env) {
     timer=setInterval(()=>void refresh(), HOUR); timer.unref?.();
     rssTimer=setInterval(()=>void refreshRss(),RSS_INTERVAL);rssTimer.unref?.();
   }
-  function stop() { discordCoverageSince=null; ready=false; if (timer)clearInterval(timer); if(initial)clearTimeout(initial); if(rssTimer)clearInterval(rssTimer); timer=initial=rssTimer=null; }
-  return {enabled, handle, start, stop, refresh, refreshRss, recordDiscordEvent, noteDiscordGap, noteDiscordReady, discordLiveSnapshot};
+  function stop() { discordCoverageSince=null; discordGapSince=null; ready=false; if (timer)clearInterval(timer); if(initial)clearTimeout(initial); if(rssTimer)clearInterval(rssTimer); timer=initial=rssTimer=null; }
+  return {enabled, handle, start, stop, refresh, refreshRss, recordDiscordEvent, noteDiscordGap, noteDiscordReady, canRecordDiscordDuringGap, discordLiveSnapshot};
 }
 module.exports = {createDotWidgetService, validateDotPayload, refreshLetterboxd, widgetScope, parseAccountLabels, parisDay, providerFamily, createDiscordMembershipObserver, applyRssOverlay, refreshLetterboxdRss};
 
