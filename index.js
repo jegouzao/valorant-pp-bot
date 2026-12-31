@@ -2125,50 +2125,70 @@ async function updatePPSpectators(guild, game) {
   }
 }
 
-async function markAsSpectator(member) {
+function canRegisterMovedPPSpectator({
+  game, member, fromChannelId, permissions,
+  isAttacker, isDefender, isSpectator
+}) {
+  return Boolean(
+    fromChannelId &&
+    game.attVC && game.defVC && game.manageMessageId &&
+    game.attackers?.length && game.defenders?.length &&
+    gamesData.games.includes(game) && !gameLocks[game.id] &&
+    !isAttacker && !isDefender && !isSpectator &&
+    isEligiblePPMember(member) && !isMemberInPP(member.id) &&
+    permissions && !permissions.has(PermissionFlagsBits.Connect)
+  );
+}
+
+const ppSpectatorNicknameQueues = new Map();
+
+function queuePPSpectatorNickname(member, task) {
   const key = `${member.guild.id}:${member.id}`;
+  const previous = ppSpectatorNicknameQueues.get(key) || Promise.resolve();
+  const next = previous.catch(() => {}).then(() => task(key));
+  ppSpectatorNicknameQueues.set(key, next);
+  return next.finally(() => {
+    if (ppSpectatorNicknameQueues.get(key) === next) {
+      ppSpectatorNicknameQueues.delete(key);
+    }
+  });
+}
 
-  if (!spectatorOriginalNicknames.has(key)) {
-    spectatorOriginalNicknames.set(
-      key,
-      member.nickname
-    );
-  }
+async function markAsSpectator(member) {
+  return queuePPSpectatorNickname(member, async key => {
+    if (!spectatorOriginalNicknames.has(key)) {
+      spectatorOriginalNicknames.set(key, member.nickname);
+    }
 
-  const currentName =
-    member.displayName.replace(/^👁\s*/, '');
+    const currentName = member.displayName.replace(/^👁\s*/, '');
+    // Discord limits server nicknames to 32 characters.
+    const shortName = Array.from(currentName).slice(0, 29).join('');
+    const nickname = `👁 ${shortName}`;
 
-  await member
-    .setNickname(`👁 ${currentName}`)
-    .catch(() => {});
+    if (member.nickname !== nickname) {
+      await member.setNickname(nickname).catch(() => {});
+    }
+  });
 }
 
 async function restoreSpectatorNickname(member) {
-  const key = `${member.guild.id}:${member.id}`;
+  if (!member) return;
+  return queuePPSpectatorNickname(member, async key => {
+    if (spectatorOriginalNicknames.has(key)) {
+      const originalNickname = spectatorOriginalNicknames.get(key);
+      spectatorOriginalNicknames.delete(key);
+      await member.setNickname(originalNickname).catch(() => {});
+      return;
+    }
 
-  if (spectatorOriginalNicknames.has(key)) {
-    const originalNickname =
-      spectatorOriginalNicknames.get(key);
-
-    spectatorOriginalNicknames.delete(key);
-
-    await member
-      .setNickname(originalNickname)
-      .catch(() => {});
-
-    return;
-  }
-
-  // Sécurité si le bot a redémarré entre-temps
-  if (member.nickname?.startsWith('👁')) {
-    const restored =
-      member.nickname.replace(/^👁\s*/, '');
-
-    await member
-      .setNickname(restored || null)
-      .catch(() => {});
-  }
+    // Sécurité si le bot a redémarré entre-temps.
+    if (member.nickname?.startsWith('👁')) {
+      const restored = member.nickname.replace(/^👁\s*/, '');
+      await member.setNickname(restored || null).catch(() => {});
+    }
+  });
 }
+
 
 const organizerApplicationGrants = new Map();
 
@@ -23319,7 +23339,9 @@ if (
   );
 }
 
-  // Empêche un joueur de rejoindre le vocal adverse.
+  // Joueurs : conserver l'anti-espionnage. Un membre admissible déplacé
+  // depuis un autre vocal dans un salon dont Connect lui est refusé ne peut
+  // pas y être entré seul : accepter ce déplacement autorisé comme observation.
   if (
     newState.channelId &&
     oldState.channelId !== newState.channelId
@@ -23330,45 +23352,61 @@ if (
     );
 
     if (game) {
+      const member = newState.member;
       const userId = newState.id;
-
-      const isAttacker = game.attackers?.some(
-        p => p.id === userId
+      const isAttacker = game.attackers?.some(p => p.id === userId);
+      const isDefender = game.defenders?.some(p => p.id === userId);
+      const isSpectator = Object.prototype.hasOwnProperty.call(
+        game.spectators || {}, userId
       );
+      const destination = guild.channels.cache.get(newState.channelId);
+      const choice = newState.channelId === game.attVC ? 'attack' : 'defense';
+      const permissions = member && destination?.permissionsFor(member);
 
-      const isDefender = game.defenders?.some(
-        p => p.id === userId
-      );
+      // Ne pas se fonder sur un état ancien si un deuxième déplacement
+      // ou une déconnexion a déjà eu lieu.
+      if (!member || member.voice.channelId !== newState.channelId) return;
 
-      const isSpectator = Boolean(
-  game.spectators &&
-  Object.prototype.hasOwnProperty.call(
-    game.spectators,
-    userId
-  )
-);
-
-const forbidden =
-  (isAttacker && newState.channelId === game.defVC) ||
-  (isDefender && newState.channelId === game.attVC) ||
-  (!isAttacker && !isDefender && !isSpectator);
+      const manualSpectator = canRegisterMovedPPSpectator({
+        game, member, fromChannelId: oldState.channelId,
+        permissions, isAttacker, isDefender, isSpectator
+      });
+      const forbidden =
+        (isAttacker && choice === 'defense') ||
+        (isDefender && choice === 'attack') ||
+        (!isAttacker && !isDefender && !isSpectator && !manualSpectator);
 
       if (forbidden) {
-const ownVC = guild.channels.cache.get(
-  isAttacker
-    ? game.attVC
-    : isDefender
-      ? game.defVC
-      : SERVER.WAITING_ROOM_ID
-);
+        const previousMatch = gamesData.games.find(g =>
+          g.id !== game.id &&
+          (g.attVC === oldState.channelId || g.defVC === oldState.channelId) &&
+          (
+            g.attackers?.some(p => p.id === userId) ||
+            g.defenders?.some(p => p.id === userId) ||
+            Object.prototype.hasOwnProperty.call(g.spectators || {}, userId)
+          )
+        );
+        const ownVC = guild.channels.cache.get(
+          isAttacker ? game.attVC
+            : isDefender ? game.defVC
+              : previousMatch ? oldState.channelId : SERVER.WAITING_ROOM_ID
+        );
 
-        await newState.member.voice
-          .setChannel(ownVC || null)
-          .catch(err =>
-            console.error('Erreur anti-espionnage PP :', err)
-          );
-
+        await member.voice.setChannel(ownVC || null).catch(err =>
+          console.error('Erreur anti-espionnage PP :', err)
+        );
         return;
+      }
+
+      if (manualSpectator || (
+        isSpectator && !gameLocks[game.id] &&
+        game.spectators[userId] !== choice
+      )) {
+        game.spectators ||= {};
+        game.spectators[userId] = choice;
+        saveGameDebounced(game);
+        if (manualSpectator) await markAsSpectator(member);
+        await updatePPSpectators(guild, game);
       }
     }
   }
