@@ -1024,14 +1024,13 @@ function bpmVoiceOverwrites(guild, data) {
     {
       id: data.ownerId,
       type: 1,
+      // Keep native member moves; channel management is handled by the
+      // owner-checked Boombot panel, without granting an MFA-gated permission.
       allow: [
         ...access,
-        P.ManageChannels,
         P.MoveMembers
       ],
-      deny: [
-        P.ManageRoles
-      ]
+      deny: manage
     },
     {
       id: client.user.id,
