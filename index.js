@@ -496,6 +496,14 @@ async function updateRegistrationEmbed(guild, game) {
 
     if (!registrationMsg) return;
 
+    // Rename only a waiting PP voice using the former exact naming convention.
+    const groupCode = String(game.valorantCode || '').toUpperCase();
+    const waitingVoice = guild.channels.cache.get(game.waitingVC);
+    if (/^[A-Z0-9]{6}$/.test(groupCode) && waitingVoice?.name === `┃préparation┃${groupCode}`) {
+      try { await waitingVoice.setName(`┃préparation ${groupCode}`); }
+      catch (error) { console.warn('Renommage vocal préparation PP :', error.message); }
+    }
+
     const playersText = await buildPlayerList(
   guild,
   game.players,
@@ -14471,7 +14479,7 @@ function buildAnnounceContainer({
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-`## ${EMOJIS.ORGANIZER} MATCHMAKING ${mapName || ''}\n` +
+`## ${EMOJIS.ORGANIZER} PRÉPARATION${/^[A-Z0-9]{6}$/i.test(String(code || '')) ? ` \`${String(code).toUpperCase()}\`` : ''}${mapName ? ` · ${mapName}` : ''}\n` +
 `-# Partie organisée par **${organisateur}** - <@&${ROLE_NOTIF_PP}>\n` +
 `-# \`${remaining}\` place${remaining !== 1 ? 's' : ''} restante${remaining !== 1 ? 's' : ''}` +
 (remaining > 0
@@ -21720,7 +21728,7 @@ if (!category || category.type !== ChannelType.GuildCategory) {
 }
 
       const waitingVC = await interaction.guild.channels.create({
-        name: `┃préparation┃${valorantCode.toUpperCase()}`,
+        name: `┃préparation ${valorantCode.toUpperCase()}`,
         type: 2,
         parent: category.id,
         userLimit: 10,
