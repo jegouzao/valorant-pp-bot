@@ -12573,7 +12573,7 @@ return (
       new TextDisplayBuilder().setContent(
         `## ${EMOJIS.ORGANIZER} LEADERBOARD ${getLeaderboardMonthLabel(now)}\n` +
         `-# ᴅᴇʀɴɪᴇʀᴇ ᴍɪꜱᴇ ᴀ ᴊᴏᴜʀ : <t:${Math.floor(Date.now() / 1000)}:R>\n` +
-`-# \`${playerCount}\` ᴊᴏᴜᴇᴜʀ${playerCount === 1 ? '' : 'ꜱ'} ᴘᴀʀᴛɪᴄɪᴘᴀɴᴛ${playerCount === 1 ? '' : 'ꜱ'} / \`${matchCount ?? '—'}\` ᴘᴀʀᴛɪᴇ${matchCount === 1 ? '' : 'ꜱ'}` +
+`-# \`${playerCount}\` ᴊᴏᴜᴇᴜʀ${playerCount === 1 ? '' : 'ꜱ'} ᴘᴀʀᴛɪᴄɪᴘᴀɴᴛ${playerCount === 1 ? '' : 'ꜱ'} ꜱᴜʀ \`${matchCount ?? '—'}\` ᴘᴀʀᴛɪᴇ${matchCount === 1 ? '' : 'ꜱ'}` +
 (cashprizeLine
   ? `\n-# ${cashprizeItems.length === 1 ? 'ᴄᴀꜱʜᴘʀɪᴢᴇ' : 'ᴄᴀꜱʜᴘʀɪᴢᴇꜱ'} : ${cashprizeLine}`
   : '')
