@@ -12491,7 +12491,7 @@ async function buildLeaderboardContainer({
 );
 
 const cashprizeLine =
-  cashprizeItems.join('\u00A0\u00A0│\u00A0\u00A0');
+  cashprizeItems.join('\u00A0\u00A0·\u00A0\u00A0');
 
   const maxRR = Math.max(
   1,
