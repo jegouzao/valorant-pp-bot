@@ -12422,19 +12422,54 @@ function formatPPCashprize(value) {
     : 'À définir';
 }
 
+// Count validated matches once per game (not the sum of player appearances).
+// The journal stores UTC ISO strings; the leaderboard rolls over at Paris midnight.
+function getPPMonthStartIso(monthKey) {
+  const utcMidnight = new Date(`${monthKey}-01T00:00:00.000Z`);
+  const offset = new Intl.DateTimeFormat('en-US', {
+    timeZone: 'Europe/Paris',
+    timeZoneName: 'longOffset'
+  }).formatToParts(utcMidnight).find(part => part.type === 'timeZoneName').value;
+  return new Date(`${monthKey}-01T00:00:00${offset === 'GMT' ? '+00:00' : offset.slice(3)}`).toISOString();
+}
+
+function getPPMonthRange(now = new Date()) {
+  const monthKey = getParisMonthKey(now);
+  const [year, month] = monthKey.split('-').map(Number);
+  const nextMonthKey = new Date(Date.UTC(year, month, 1)).toISOString().slice(0, 7);
+  return { $gte: getPPMonthStartIso(monthKey), $lt: getPPMonthStartIso(nextMonthKey) };
+}
+
+async function getPPMonthMatchCount(now = new Date()) {
+  return Config.countDocuments({
+    key: /^matchPointsApplied_/,
+    'value.appliedAt': getPPMonthRange(now)
+  });
+}
+
 async function buildLeaderboardContainer({
   sorted,
   guildMembersCache,
   playerCount,
+  matchCount,
   seasonLabel = 'Saison 1',
   page = 0,
   ephemeralPagination = false
 }) {
 
+  const now = new Date();
   const cashprizes = await getConfigValue(
-    `ppCashprize_${getParisMonthKey()}`,
+    `ppCashprize_${getParisMonthKey(now)}`,
     {}
   );
+  if (matchCount === undefined) {
+    try {
+      matchCount = await getPPMonthMatchCount(now);
+    } catch (error) {
+      console.warn('Compteur des parties indisponible :', error.message);
+      matchCount = null;
+    }
+  }
 
   const cashprizeItems = [
   {
@@ -12536,9 +12571,9 @@ return (
   new SectionBuilder()
     .addTextDisplayComponents(
       new TextDisplayBuilder().setContent(
-        `## ${EMOJIS.ORGANIZER} LEADERBOARD ${getLeaderboardMonthLabel()}\n` +
+        `## ${EMOJIS.ORGANIZER} LEADERBOARD ${getLeaderboardMonthLabel(now)}\n` +
         `-# ᴅᴇʀɴɪᴇʀᴇ ᴍɪꜱᴇ ᴀ ᴊᴏᴜʀ : <t:${Math.floor(Date.now() / 1000)}:R>\n` +
-`-# ᴊᴏᴜᴇᴜʀꜱ ᴘᴀʀᴛɪᴄɪᴘᴀɴᴛꜱ : \`${playerCount}\`` +
+`-# \`${playerCount}\` ᴊᴏᴜᴇᴜʀ${playerCount === 1 ? '' : 'ꜱ'} ᴘᴀʀᴛɪᴄɪᴘᴀɴᴛ${playerCount === 1 ? '' : 'ꜱ'} / \`${matchCount ?? '—'}\` ᴘᴀʀᴛɪᴇ${matchCount === 1 ? '' : 'ꜱ'}` +
 (cashprizeLine
   ? `\n-# ${cashprizeItems.length === 1 ? 'ᴄᴀꜱʜᴘʀɪᴢᴇ' : 'ᴄᴀꜱʜᴘʀɪᴢᴇꜱ'} : ${cashprizeLine}`
   : '')
@@ -14091,7 +14126,8 @@ console.log(
         const container = await buildLeaderboardContainer({
           sorted: [],
           guildMembersCache: guild.members.cache,
-          playerCount: 0
+          playerCount: 0,
+          matchCount: 0
         });
 
         container.addTextDisplayComponents(
@@ -14479,7 +14515,7 @@ function buildAnnounceContainer({
       new SectionBuilder()
         .addTextDisplayComponents(
           new TextDisplayBuilder().setContent(
-`## ${EMOJIS.ORGANIZER} PRÉPARATION${/^[A-Z0-9]{6}$/i.test(String(code || '')) ? ` \`${String(code).toUpperCase()}\`` : ''}${mapName ? ` · ${mapName}` : ''}\n` +
+`## ${EMOJIS.ORGANIZER} PRÉPARATION${/^[A-Z0-9]{6}$/i.test(String(code || '')) ? ` \`${String(code).toUpperCase()}\`` : ''}${mapName ? ` ${mapName}` : ''}\n` +
 `-# Partie organisée par **${organisateur}** - <@&${ROLE_NOTIF_PP}>\n` +
 `-# \`${remaining}\` place${remaining !== 1 ? 's' : ''} restante${remaining !== 1 ? 's' : ''}` +
 (remaining > 0
