@@ -179,8 +179,8 @@ function auth(req, token) {
   const h = typeof req.headers.authorization === 'string' ? req.headers.authorization : '';
   return h.startsWith('Bearer ') && same(h.slice(7), token);
 }
-function send(res, status, value) {
-  res.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff'});
+function send(res, status, value, headers = {}) {
+  res.writeHead(status, {'Content-Type':'application/json; charset=utf-8','Cache-Control':'private, no-store, max-age=0','X-Content-Type-Options':'nosniff',...headers});
   res.end(JSON.stringify(value));
 }
 function readBody(req) {
@@ -504,7 +504,13 @@ function createDotWidgetService(deps, env = process.env) {
   let discordCoverageSince = null, discordGapSince = null;
   const discordEventKey=day=>scope.prefix+'discordEvents_'+day;
   const filmCache=new Map(), filmPending=new Map(), filmAttempts=[];
-  const FILM_TTL=6*HOUR, FILM_LIMIT=12, FILM_CACHE_SIZE=160;
+  const FILM_TTL=6*HOUR, FILM_LIMIT=60, FILM_CACHE_SIZE=160;
+  const FILM_WINDOW_MS=60000, FILM_CONCURRENCY=2;
+  let filmBackoffUntil=0;
+  function retryFilm(res, retryAt) {
+    const seconds=Math.max(1,Math.ceil((retryAt-Date.now())/1000));
+    send(res,429,{error:'Try later'},{'Retry-After':String(seconds)});
+  }
   function cacheFilm(key,value,expires) {
     if(filmCache.has(key))filmCache.delete(key);
     filmCache.set(key,{value,expires});
@@ -528,21 +534,32 @@ function createDotWidgetService(deps, env = process.env) {
     if(cached)filmCache.delete(key);
     let pending=filmPending.get(key);
     if(!pending){
-      while(filmAttempts.length&&filmAttempts[0]<=current-60000)filmAttempts.shift();
-      if(filmAttempts.length>=FILM_LIMIT||filmPending.size>=2){send(res,429,{error:'Try later'});return;}
+      while(filmAttempts.length&&filmAttempts[0]<=current-FILM_WINDOW_MS)filmAttempts.shift();
+      // Leave successful cache hits and in-flight duplicates available during backoff.
+      const windowRetryAt=filmAttempts.length>=FILM_LIMIT?filmAttempts[0]+FILM_WINDOW_MS:0;
+      const retryAt=Math.max(filmBackoffUntil,windowRetryAt);
+      if(retryAt>current){retryFilm(res,retryAt);return;}
+      if(filmPending.size>=FILM_CONCURRENCY){retryFilm(res,current+2000);return;}
       filmAttempts.push(current);
-      pending=(async()=>{
+      pending=Promise.resolve().then(async()=>{
         try {
           const movie=await deps.getDetails({slug,title:film.title});
           const details=normalizeMovie(slug,movie);
-          cacheFilm(key,details,Date.now()+FILM_TTL);return details;
-        }catch {
-          cacheFilm(key,null,Date.now()+60000);return null;
+          cacheFilm(key,details,Date.now()+FILM_TTL);return {value:details};
+        }catch(e) {
+          // A provider rate limit is not a missing film. Never negative-cache it.
+          if(e?.status===429){
+            const delay=Number.isSafeInteger(e.retryAfterMs)&&e.retryAfterMs>0?e.retryAfterMs:FILM_WINDOW_MS;
+            filmBackoffUntil=Math.max(filmBackoffUntil,Date.now()+delay);
+            return {retryAt:filmBackoffUntil};
+          }
+          cacheFilm(key,null,Date.now()+60000);return {value:null};
         }finally{filmPending.delete(key);}
-      })();
+      });
       filmPending.set(key,pending);
     }
-    const value=await pending;
+    const {value,retryAt}=await pending;
+    if(retryAt){retryFilm(res,Math.max(retryAt,filmBackoffUntil));return;}
     send(res,value?200:404,value||{error:'Film unavailable'});
   }
   function noteDiscordGap(now=Date.now()) { if (enabled && ready) { if(discordGapSince===null)discordGapSince=now;discordCoverageSince=null; } }

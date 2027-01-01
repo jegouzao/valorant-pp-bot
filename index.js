@@ -4461,7 +4461,14 @@ async function tmdbRequest(endpoint, params = {}) {
   });
 
   if (!response.ok) {
-    throw new Error(`TMDB — HTTP ${response.status}`);
+    const error = new Error(`TMDB — HTTP ${response.status}`);
+    error.status = response.status;
+    if (response.status === 429) {
+      const header = response.headers.get('Retry-After')?.trim() || '';
+      const delay = /^\d+$/.test(header) ? Number(header) * 1000 : Date.parse(header) - Date.now();
+      error.retryAfterMs = Number.isSafeInteger(delay) && delay > 0 ? delay : 60000;
+    }
+    throw error;
   }
 
   return response.json();
